@@ -404,7 +404,7 @@ footer b{color:var(--muted)}
         <span class="hstat" id="updatedAt">memuat…</span>
         <span class="newpill" id="newPill" hidden></span>
         <span class="hstat" id="nextPoll"></span>
-        <button class="accent" id="refreshBtn">Refresh</button>
+        <button class="accent" id="refreshBtn" type="button">Refresh</button>
       </div>
     </div>
     <nav class="gametabs" id="gameNav"></nav>
@@ -440,8 +440,8 @@ footer b{color:var(--muted)}
   <div id="panel-codes">
     <div class="toolbar">
       <div class="searchwrap">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/></svg>
-        <input type="search" id="codeSearch" placeholder="Cari code / reward…">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/></svg>
+        <input type="search" id="codeSearch" placeholder="Cari code / reward…" autocomplete="off" spellcheck="false" enterkeyhint="search" inputmode="search">
       </div>
       <div class="fgroup">
         <button class="fbtn on" data-filter="valid">✔ Valid saja</button>
@@ -458,8 +458,8 @@ footer b{color:var(--muted)}
   <div id="panel-news" hidden>
     <div class="toolbar">
       <div class="searchwrap">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/></svg>
-        <input type="search" id="newsSearch" placeholder="Cari judul / sumber news…">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5" stroke-linecap="round"/></svg>
+        <input type="search" id="newsSearch" placeholder="Cari judul / sumber news…" autocomplete="off" spellcheck="false" enterkeyhint="search" inputmode="search">
       </div>
       <div class="fgroup">
         <button class="fbtn on" data-nfilter="all">Semua</button>
