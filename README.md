@@ -11,7 +11,7 @@ Dashboard web untuk memantau **news** dan **redeem code** (real-time di lokal, s
 - Delta Force
 - Mobile Legends: Bang Bang (MLBB)
 
-Situs (Vercel): https://infogames-rosy.vercel.app/
+Situs (Vercel): https://infogamesnte.vercel.app/
 
 ## Cara jalanin lokal (Node.js, disarankan)
 Butuh Node.js 18+.
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\NteLive.ps1
 ## SEO / Google
 - Meta tags + OpenGraph + JSON-LD sudah ada di `index.html`
 - `robots.txt` dan `sitemap.xml` disertakan
-- Setelah deploy, daftarkan situs di Google Search Console dan submit sitemap: `https://infogames-rosy.vercel.app/sitemap.xml`
+- Setelah deploy, daftarkan situs di Google Search Console dan submit sitemap: `https://infogamesnte.vercel.app/sitemap.xml`
 
 ## Catatan
 - Tombol refresh di hosting statis hanya memuat ulang snapshot (bukan memicu scrape server).
