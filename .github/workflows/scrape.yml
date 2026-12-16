@@ -1,4 +1,4 @@
-﻿name: Scrape & Update state.json
+name: Scrape & Update state.json
 
 on:
   schedule:
