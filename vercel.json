@@ -1,0 +1,8 @@
+﻿{
+  "version": 2,
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/api/state", "dest": "/api/state.js" },
+    { "src": "/api/refresh", "dest": "/api/refresh.js" }
+  ]
+}
