@@ -1,0 +1,498 @@
+﻿import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const STATE_FILE = path.join(__dirname, 'state.json');
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+async function getPage(url, timeoutMs = 25000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        'user-agent': UA,
+        'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.9',
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+function decodeHtml(s = '') {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function stripTags(html = '') {
+  return decodeHtml(html);
+}
+function truncate(s = '', max = 240) {
+  if (!s) return '';
+  return s.length <= max ? s : s.slice(0, max).trimEnd() + '…';
+}
+function attr(block, name) {
+  const m = block.match(new RegExp(name + '="([^"]*)"', 'i'));
+  return m ? decodeHtml(m[1]) : '';
+}
+function tagText(xml, tag) {
+  // handles <tag>...</tag> and <tag attr>...</tag>
+  const m = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+  return m ? decodeHtml(m[1]) : '';
+}
+function parseRssItems(xml) {
+  const items = [];
+  const re = /<item\b[\s\S]*?<\/item>/gi;
+  let m;
+  while ((m = re.exec(xml))) items.push(m[0]);
+  return items;
+}
+function parseRssDate(s) {
+  if (!s) return null;
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  // RFC822 fallback
+  const m = s.match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{2}):(\d{2}):(\d{2})\s*([+-]\d{4})?/);
+  if (!m) return null;
+  const months = {Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+  const mo = months[m[2]];
+  if (mo === undefined) return null;
+  let dt = new Date(Date.UTC(+m[3], mo, +m[1], +m[4], +m[5], +m[6]));
+  if (m[7]) {
+    const sign = m[7][0] === '-' ? -1 : 1;
+    const mins = parseInt(m[7].slice(1,3),10)*60 + parseInt(m[7].slice(3,5),10);
+    dt = new Date(dt.getTime() - sign*mins*60000);
+  }
+  return dt.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function norm(s=''){ return String(s||'').replace(/\s+/g,' ').trim(); }
+// ===================== NEWS SOURCES =====================
+async function getOfficialNews() {
+  const out = [];
+  const base = 'https://nte.perfectworld.com/en/article/news/';
+  for (const page of ['index.html','index1.html','index2.html']) {
+    const html = await getPage(base + page);
+    const rx = /<a[^>]*href="(?<u>\/en\/article\/news\/[^"]+\.html)"[^>]*>(?<b><div class="listItem">[\s\S]*?)<\/a>/g;
+    let m;
+    while ((m = rx.exec(html))) {
+      const body = m.groups.b;
+      const title = (body.match(/<h2 class="title">([\s\S]*?)<\/h2>/i)||[])[1] || '';
+      const date  = (body.match(/<p class="date">([\d-]+)<\/p>/i)||[])[1] || '';
+      const cat   = (body.match(/<p class="type">([^<]*)<\/p>/i)||[])[1] || '';
+      if (!title) continue;
+      const url = 'https://nte.perfectworld.com' + m.groups.u;
+      out.push({
+        id: 'pw:' + m.groups.u,
+        title: stripTags(title),
+        url,
+        date: date ? date + 'T00:00:00Z' : null,
+        category: stripTags(cat),
+        summary: '',
+        image: '',
+        source: 'official',
+        sourceName: 'Situs Resmi NTE',
+        official: true,
+      });
+    }
+  }
+  return out;
+}
+
+async function getSteamNews(appId) {
+  const xml = await getPage(`https://store.steampowered.com/feeds/news/app/${appId}/?cc=us&l=english`);
+  const out = [];
+  for (const item of parseRssItems(xml)) {
+    const enc = item.match(/<enclosure[^>]*url="([^"]+)"/i);
+    const img = enc ? enc[1] : '';
+    out.push({
+      id: 'steam:' + tagText(item,'guid'),
+      title: tagText(item,'title'),
+      url: tagText(item,'link'),
+      date: parseRssDate(tagText(item,'pubDate')),
+      category: 'Steam News',
+      summary: truncate(stripTags(tagText(item,'description'))),
+      image: img,
+      source: 'steam',
+      sourceName: 'Steam News',
+      official: true,
+    });
+  }
+  return out;
+}
+
+async function getGachaFansNews(section) {
+  const xml = await getPage(`https://gachafans.com/${section}/news/feed.xml`);
+  const out = [];
+  for (const item of parseRssItems(xml)) {
+    const link = tagText(item,'link');
+    let img = '';
+    const mm = link.match(/^https:\/\/gachafans\.com\/(?<rest>.+)$/);
+    if (mm) img = 'https://gachafans.com/en/' + mm.groups.rest + '/opengraph-image';
+    out.push({
+      id: 'gcf:' + tagText(item,'guid'),
+      title: tagText(item,'title'),
+      url: link,
+      date: parseRssDate(tagText(item,'pubDate')),
+      category: tagText(item,'category'),
+      summary: truncate(stripTags(tagText(item,'description'))),
+      image: img,
+      source: 'gachafans',
+      sourceName: 'GachaFans',
+      official: false,
+    });
+  }
+  return out;
+}
+
+let _gematsuCache = { at: 0, xml: null };
+async function getGematsuFeed() {
+  if (_gematsuCache.xml && (Date.now() - _gematsuCache.at) < 300000) return _gematsuCache.xml;
+  const xml = await getPage('https://www.gematsu.com/feed');
+  _gematsuCache = { at: Date.now(), xml };
+  return xml;
+}
+async function getGematsuNews(pattern) {
+  const xml = await getGematsuFeed();
+  const re = new RegExp(pattern, 'i');
+  const out = [];
+  for (const item of parseRssItems(xml)) {
+    const title = tagText(item,'title');
+    const desc = tagText(item,'description');
+    if (!re.test(title + ' ' + desc)) continue;
+    const im = desc.match(/<img[^>]+src="([^"]+)"/i);
+    out.push({
+      id: 'gmt:' + tagText(item,'guid'),
+      title,
+      url: tagText(item,'link'),
+      date: parseRssDate(tagText(item,'pubDate')),
+      category: 'Gematsu',
+      summary: truncate(stripTags(desc)),
+      image: im ? im[1] : '',
+      source: 'gematsu',
+      sourceName: 'Gematsu',
+      official: false,
+    });
+  }
+  return out;
+}
+
+async function getHoYoLabNews(gids) {
+  const json = JSON.parse(await getPage(`https://bbs-api-os.hoyolab.com/community/post/wapi/getNewsList?gids=${gids}&page_size=20&page_num=1&type=1`));
+  if (json.retcode !== 0) throw new Error(`HoYoLAB retcode=${json.retcode}`);
+  const out = [];
+  for (const it of (json.data?.list || [])) {
+    const p = it.post;
+    if (!p || !p.post_id) continue;
+    let dt = null;
+    const ts = Number(p.created_at);
+    if (ts > 0) dt = new Date(ts * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    out.push({
+      id: 'holo:' + p.post_id,
+      title: String(p.subject || ''),
+      url: 'https://www.hoyolab.com/post/' + p.post_id,
+      date: dt,
+      category: 'Pengumuman Resmi',
+      summary: truncate(stripTags(String(p.content || ''))),
+      image: '',
+      source: 'hoyolab',
+      sourceName: 'HoYoLAB (resmi)',
+      official: true,
+    });
+  }
+  return out;
+}
+
+async function getWuWaNews() {
+  const json = JSON.parse(await getPage('https://hw-media-cdn-mingchao.kurogame.com/akiwebsite/website2.0/json/G152/en/ArticleMenu.json'));
+  const arr = Array.isArray(json) ? json : [json];
+  const items = arr.filter(a => a.articleId && a.articleTitle)
+    .sort((a,b)=> new Date(b.createTime||0) - new Date(a.createTime||0))
+    .slice(0,30);
+  const out = [];
+  for (const a of items) {
+    let dt = null;
+    try { dt = new Date(a.createTime).toISOString().replace(/\.\d{3}Z$/, 'Z'); } catch {}
+    const im = String(a.articleContent||'').match(/<img[^>]+src="([^"]+)"/i);
+    out.push({
+      id: 'kuro:' + a.articleId,
+      title: String(a.articleTitle),
+      url: 'https://wutheringwaves.kurogames.com/en/main/news/detail/' + a.articleId,
+      date: dt,
+      category: 'Situs Resmi',
+      summary: truncate(stripTags(String(a.articleDesc||''))),
+      image: im ? im[1] : '',
+      source: 'kuro',
+      sourceName: 'Situs Resmi WuWa',
+      official: true,
+    });
+  }
+  return out;
+}
+// ===================== CODE SOURCES =====================
+async function getPrydwenCodes(slug) {
+  const html = await getPage(`https://www.prydwen.gg/${slug}/codes`);
+  const out = [];
+  // active cards
+  const cardRx = /<article class="code-card" data-code="(?<c>[^"]*)"(?<attrs>[^>]*)>(?<b>[\s\S]*?)<\/article>/g;
+  let m;
+  while ((m = cardRx.exec(html))) {
+    const attrs = m.groups.attrs;
+    const body = m.groups.b;
+    const state = (attrs.match(/data-state="([^"]*)"/)||[])[1] || '';
+    const exp = (attrs.match(/data-expires-at="([^"]*)"/)||[])[1] || '';
+    const rew = (body.match(/<p class="code-rewards">([\s\S]*?)<\/p>/i)||[])[1] || '';
+    let st = 'unknown';
+    if (/active/i.test(state)) st = 'active';
+    else if (/expired/i.test(state)) st = 'expired';
+    out.push({ code: m.groups.c, status: st, rewards: truncate(stripTags(rew),300), expires: exp || null });
+  }
+  // archive
+  const rowRx = /<tr data-archive-code="(?<c>[^"]+)">(?<b>[\s\S]*?)<\/tr>/g;
+  while ((m = rowRx.exec(html))) {
+    const td = (m.groups.b.match(/<td>([\s\S]*?)<\/td>/i)||[])[1] || '';
+    out.push({ code: m.groups.c, status: 'expired', rewards: truncate(stripTags(td),300), expires: null });
+  }
+  return out;
+}
+
+async function getGachaPocketCodes(slug) {
+  const html = await getPage(`https://gachapocket.com/${slug}`);
+  const out = [];
+  const tables = [...html.matchAll(/<table[\s\S]*?<\/table>/gi)].map(x=>x[0]).filter(t=>t.includes('gp-code-text'));
+  let tblIndex = 0;
+  for (const t of tables) {
+    const status = tblIndex === 0 ? 'active' : 'expired';
+    const rows = [...t.matchAll(/<tr>([\s\S]*?)<\/tr>/gi)].map(x=>x[1]);
+    for (const body of rows) {
+      const cm = body.match(/<code class="gp-code-text">([^<]+)<\/code>/i);
+      if (!cm) continue;
+      const cells = [...body.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(x=>x[1]);
+      const added = cells[1] ? stripTags(cells[1]) : '';
+      const rew = cells[2] ? truncate(stripTags(cells[2]),300) : '';
+      if (/^\s*see\s+game\s*$/i.test(rew)) continue;
+      out.push({ code: cm[1].trim(), status, rewards: rew, expires: null, added });
+    }
+    tblIndex++;
+  }
+  return out;
+}
+
+async function getGachaFansCodes(section) {
+  const html = await getPage(`https://gachafans.com/${section}/codes`);
+  const out = [];
+  const rx = /<article class="_2tSomG_card" data-status="(?<s>[^"]*)"[\s\S]*?id="code-(?<c>[^"]+)">(?<b>[\s\S]*?)<\/article>/g;
+  let m;
+  while ((m = rx.exec(html))) {
+    let st = 'unknown';
+    if (/^active/i.test(m.groups.s)) st = 'active';
+    else if (/expired/i.test(m.groups.s)) st = 'expired';
+    const exp = (m.groups.b.match(/<time[^>]*dateTime="([^"]+)"/i)||[])[1] || '';
+    out.push({ code: m.groups.c, status: st, rewards: '', expires: exp || null });
+  }
+  return out;
+}
+// ===================== ORCHESTRATION / MERGE =====================
+function loadState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(STATE_FILE,'utf8'));
+      const store = { news: new Map(), codes: new Map() };
+      if (obj && obj.ver === 2) {
+        for (const n of (obj.news||[])) { if (n && n.id) store.news.set(String(n.id), n); }
+        for (const c of (obj.codes||[])) { if (c && c.code) store.codes.set(`${c.game}/${String(c.code).toUpperCase()}`, c); }
+        return { store, had: true };
+      }
+    }
+  } catch (e) { /* start fresh */ }
+  return { store: { news: new Map(), codes: new Map() }, had: false };
+}
+
+function nowIso(){ return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'); }
+
+export async function scrapeAll(opts = {}) {
+  const intervalSec = opts.intervalSec || 300;
+  const { store } = loadState();
+  const now = nowIso();
+  const srcStatus = [];
+  const newItems = [];
+  const firstRun = store.news.size === 0 && store.codes.size === 0;
+
+  const newsJobs = [
+    { game:'nte', id:'official', name:'Situs Resmi NTE', fn: () => getOfficialNews() },
+    { game:'nte', id:'steam',    name:'Steam News',      fn: () => getSteamNews('4508340') },
+    { game:'nte', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('nte') },
+    { game:'gi',  id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('genshin') },
+    { game:'gi',  id:'hoyolab',  name:'HoYoLAB',         fn: () => getHoYoLabNews('2') },
+    { game:'zzz', id:'steam',    name:'Steam News',      fn: () => getSteamNews('4162040') },
+    { game:'zzz', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('zzz') },
+    { game:'zzz', id:'hoyolab',  name:'HoYoLAB',         fn: () => getHoYoLabNews('8') },
+    { game:'wwa', id:'steam',    name:'Steam News',      fn: () => getSteamNews('3513350') },
+    { game:'wwa', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('wuwa') },
+    { game:'wwa', id:'kuro',     name:'Situs Resmi WuWa', fn: () => getWuWaNews() },
+  ];
+  for (const g of [
+    { game:'nte', pattern:'Neverness|\\bNTE\\b' },
+    { game:'gi',  pattern:'Genshin Impact' },
+    { game:'zzz', pattern:'Zenless Zone Zero|\\bZZZ\\b' },
+    { game:'wwa', pattern:'Wuthering Waves' },
+  ]) newsJobs.push({ game:g.game, id:'gematsu', name:'Gematsu', fn: () => getGematsuNews(g.pattern) });
+
+  for (const job of newsJobs) {
+    let items=[], ok=true, err='';
+    try { items = await job.fn(); } catch(e) { ok=false; err = e?.message || String(e); items=[]; }
+    srcStatus.push({ game:job.game, id:job.id, name:job.name, ok, error:err, count: items.length });
+    for (const it of items) {
+      const key = `${job.game}/${String(it.id)}`;
+      const old = store.news.get(key);
+      store.news.set(key, {
+        id:key, game:job.game, title:it.title, url:it.url, date:it.date,
+        category:it.category, summary:it.summary, source:it.source,
+        sourceName:it.sourceName, official:it.official, image:it.image,
+        firstSeen: old ? old.firstSeen : now,
+      });
+      if (!old && !firstRun) newItems.push(`[NEWS baru] [${it.sourceName}] ${it.title}`);
+    }
+  }
+
+  const prydwenSlug = { nte:'neverness-to-everness', gi:'genshin-impact', zzz:'zenless', wwa:'wuthering-waves' };
+  const gpSlug      = { nte:'neverness-to-everness-codes', gi:'genshin-impact-codes', zzz:'zenless-zone-zero-codes', wwa:'wuthering-waves-codes' };
+  const gfSlug      = { nte:'nte', gi:'genshin', zzz:'zzz', wwa:'wuwa' };
+  const codeJobs = [];
+  for (const g of ['nte','gi','zzz','wwa']) {
+    codeJobs.push({ game:g, id:'prydwen', name:'Prydwen', fn: () => getPrydwenCodes(prydwenSlug[g]) });
+    codeJobs.push({ game:g, id:'gachapocket', name:'GachaPocket', fn: () => getGachaPocketCodes(gpSlug[g]) });
+    codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
+  }
+
+  for (const job of codeJobs) {
+    let items=[], ok=true, err='';
+    try { items = await job.fn(); } catch(e) { ok=false; err = e?.message || String(e); items=[]; }
+    srcStatus.push({ game:job.game, id:job.id, name:job.name, ok, error:err, count: items.length });
+    for (const it of items) {
+      const codeStr = String(it.code||'').trim();
+      if (!codeStr) continue;
+      const key = `${job.game}/${codeStr.toUpperCase()}`;
+      const old = store.codes.get(key);
+      if (old) {
+        const sources = Array.isArray(old.sources) ? [...old.sources] : [];
+        if (!sources.includes(job.id)) sources.push(job.id);
+        const reports = (Array.isArray(old.reports) ? old.reports : []).filter(r => !String(r).startsWith(job.id+':'));
+        reports.push(`${job.id}:${it.status}`);
+        const rank = {active:0, unknown:1, expired:2};
+        const stOld = rank[old.status] !== undefined ? old.status : 'unknown';
+        const stNew = rank[it.status] !== undefined ? it.status : 'unknown';
+        const st = rank[stNew] < rank[stOld] ? stNew : stOld;
+        let rew = String(old.rewards||'');
+        if (String(it.rewards||'').length > rew.length) rew = String(it.rewards||'');
+        let exp = String(old.expires||'');
+        if (it.expires) {
+          const eNew = String(it.expires);
+          if (!exp) exp = eNew;
+          else {
+            try { if (new Date(eNew) < new Date(exp)) exp = eNew; } catch {}
+          }
+        }
+        store.codes.set(key, { ...old, game:job.game, status:st, rewards:rew, expires:exp, sources, reports, lastSeen: now });
+      } else {
+        store.codes.set(key, {
+          code: codeStr, game:job.game, status:String(it.status||'unknown'), rewards:String(it.rewards||''),
+          expires: it.expires ? String(it.expires) : '', sources:[job.id], reports:[`${job.id}:${it.status}`],
+          primary: job.id, primaryName: job.name, firstSeen: now, lastSeen: now,
+        });
+        if (!firstRun) newItems.push(`[CODE baru] ${codeStr} (${job.name})`);
+      }
+    }
+  }
+
+  // prune stale codes not seen in >2h
+  const cutoff = Date.now() - 2*3600*1000;
+  for (const [k,v] of store.codes) {
+    const ls = v.lastSeen ? Date.parse(v.lastSeen) : 0;
+    if (ls && ls < cutoff) store.codes.delete(k);
+  }
+
+  const newsList = [...store.news.values()]
+    .sort((a,b)=> new Date(b.date||b.firstSeen||0) - new Date(a.date||a.firstSeen||0))
+    .slice(0,300);
+
+  const nowDt = Date.now();
+  const validated = [...store.codes.values()].map(c => {
+    let st = String(c.status||'unknown');
+    const exp = String(c.expires||'');
+    if (exp) { try { if (new Date(exp).getTime() < nowDt) st = 'expired'; } catch {} }
+    const reports = Array.isArray(c.reports) ? c.reports : [];
+    const nActive = reports.filter(r=>String(r).endsWith(':active')).length;
+    const nExpired = reports.filter(r=>String(r).endsWith(':expired')).length;
+    let conf = 'unknown';
+    if (st === 'expired') conf = 'expired';
+    else if (nActive >= 2) conf = 'verified';
+    else if (nActive === 1 && nExpired === 0) conf = 'active';
+    else if (nActive >= 1 && nExpired >= 1) conf = 'conflict';
+    else if (nActive === 1) conf = 'active';
+    else if (nExpired >= 1) conf = 'expired';
+    return {
+      code:c.code, game:c.game, status:st, confidence:conf, rewards:String(c.rewards||''),
+      expires:exp, sources: Array.isArray(c.sources)?c.sources:[], reports,
+      primary:c.primary, primaryName:c.primaryName, firstSeen:c.firstSeen,
+    };
+  });
+
+  const order = {verified:0, active:1, conflict:2, unknown:3, expired:4};
+  const codeList = validated.sort((a,b)=> (order[a.confidence]??9)-(order[b.confidence]??9) || String(a.code).localeCompare(String(b.code)));
+
+  const stateObj = {
+    ver: 2,
+    updatedAt: now,
+    nextRefreshAt: new Date(Date.now() + intervalSec*1000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    sources: srcStatus,
+    news: newsList,
+    codes: codeList,
+  };
+  fs.writeFileSync(STATE_FILE, JSON.stringify(stateObj));
+  return { state: stateObj, newItems };
+}
+
+// CLI entry
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const once = process.argv.includes('--once');
+  const intervalIdx = process.argv.indexOf('--interval');
+  const intervalSec = intervalIdx > -1 ? Number(process.argv[intervalIdx+1]||300) : 300;
+  const run = async () => {
+    const t0 = Date.now();
+    try {
+      const { state, newItems } = await scrapeAll({ intervalSec });
+      const ok = state.sources.filter(s=>s.ok).length;
+      console.log(`[${new Date().toISOString()}] scrape ok: ${state.news.length} news, ${state.codes.length} codes, sources ${ok}/${state.sources.length} (${Date.now()-t0}ms)`);
+      for (const s of state.sources.filter(s=>!s.ok)) console.log(`  !! ${s.game}/${s.id}: ${s.error}`);
+      for (const n of newItems) console.log(`  >> ${n}`);
+    } catch (e) {
+      console.error('scrape failed:', e);
+      process.exitCode = 1;
+    }
+  };
+  if (once) {
+    await run();
+  } else {
+    await run();
+    setInterval(run, intervalSec*1000);
+  }
+}
