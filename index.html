@@ -373,12 +373,12 @@ footer b{color:var(--muted)}
   .gchip{padding:10px 14px 11px}
   .tabs{width:100%}
   .tab{flex:1;text-align:center;padding:10px 10px}
-  .srcrow{flex-direction:column;align-items:stretch;gap:8px}
+  .srcrow{flex-direction:column;align-items:stretch;gap:8px;overflow:hidden}
   .srclabel{padding-top:0}
-  #sourceList{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-  #sourceList::-webkit-scrollbar{display:none}
-  .sname{white-space:nowrap;flex:0 0 auto}
-  .sname.err .msg{max-width:140px}
+  #sourceList{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:100%;min-width:0;overflow:visible}
+  .sname{white-space:normal;flex:0 1 auto;max-width:100%}
+  .sname .msg,.sname span:not(.ok):not(.bad){overflow-wrap:anywhere}
+  .sname.err .msg{max-width:100%;white-space:normal}
 }
 @media (max-width:420px){
   .brand h1{font-size:18px}
