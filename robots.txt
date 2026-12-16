@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://infogames-rosy.vercel.app/sitemap.xml
+Sitemap: https://infogamesnte.vercel.app/sitemap.xml
