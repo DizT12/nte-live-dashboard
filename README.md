@@ -3,8 +3,13 @@
 Dashboard web untuk memantau **news** dan **redeem code** (real-time di lokal, snapshot di static hosting) untuk:
 - Neverness to Everness (NTE)
 - Genshin Impact
+- Honkai: Star Rail (HSR)
 - Zenless Zone Zero (ZZZ)
 - Wuthering Waves (WuWa)
+- Arknights: Endfield
+- Honor of Kings (HOK)
+- Delta Force
+- Mobile Legends: Bang Bang (MLBB)
 
 Situs (Vercel): https://infogames-rosy.vercel.app/
 
