@@ -36,12 +36,17 @@
   "name": "Gacha Live",
   "url": "https://infogames-rosy.vercel.app/",
   "inLanguage": "id",
-  "description": "Dashboard live redeem code dan news untuk Neverness to Everness, Genshin Impact, Zenless Zone Zero, dan Wuthering Waves.",
+  "description": "Dashboard live redeem code dan news untuk Neverness to Everness, Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Wuthering Waves, Arknights: Endfield, Honor of Kings, Delta Force, dan Mobile Legends.",
   "about": [
     {"@type":"VideoGame","name":"Neverness to Everness"},
     {"@type":"VideoGame","name":"Genshin Impact"},
+    {"@type":"VideoGame","name":"Honkai: Star Rail"},
     {"@type":"VideoGame","name":"Zenless Zone Zero"},
-    {"@type":"VideoGame","name":"Wuthering Waves"}
+    {"@type":"VideoGame","name":"Wuthering Waves"},
+    {"@type":"VideoGame","name":"Arknights: Endfield"},
+    {"@type":"VideoGame","name":"Honor of Kings"},
+    {"@type":"VideoGame","name":"Delta Force"},
+    {"@type":"VideoGame","name":"Mobile Legends: Bang Bang"}
   ]
 }
 </script>
@@ -395,7 +400,7 @@ footer b{color:var(--muted)}
         <div class="logo">G</div>
         <div>
           <h1>Gacha <em>Live</em></h1>
-          <div class="sub">News &amp; redeem code real-time · 4 game</div>
+          <div class="sub">News &amp; redeem code real-time</div>
         </div>
       </div>
       <span class="hstat live" id="livePill"><span class="dot" id="liveDot"></span>LIVE</span>
@@ -490,31 +495,62 @@ const GAMES = [
   { id:'nte', name:'Neverness to Everness', short:'NTE', dot:'#7C5CFC', cur:['annulith'],
     curLabel:'Total Annulith (code aktif)',
     sub:'Hotta Studio · PC / mobile / PS5',
-    redeem:`<h4>Cara redeem NTE</h4>
-      buka menu ponsel in-game (Esc / tombol Start) → ikon titik-tiga di samping
-      profil → <b>Redeem Code</b> → masukkan code → klaim hadiahnya di <b>mailbox</b> in-game.
-      NTE tidak punya halaman redeem web, jadi code harus dimasukkan di dalam game.` },
+    redeem:<h4>Cara redeem NTE</h4>
+      Buka menu ponsel in-game (Esc / tombol Start) → ikon titik-tiga di samping profil →
+      <b>Redeem Code</b> → masukkan code → klaim hadiahnya di <b>mailbox</b> in-game.
+      NTE tidak punya halaman redeem web, jadi code harus dimasukkan di dalam game. },
   { id:'gi', name:'Genshin Impact', short:'Genshin', dot:'#2F6FED', cur:['primogem'],
     curLabel:'Total Primogem (code aktif)',
     sub:'HoYoverse · PC / mobile / PS',
-    redeem:`<h4>Cara redeem Genshin Impact</h4>
-      buka menu Paimon (Esc) → <b>Pengaturan</b> (ikon gigi) → <b>Akun</b> →
+    redeem:<h4>Cara redeem Genshin Impact</h4>
+      Buka menu Paimon (Esc) → <b>Pengaturan</b> (ikon gigi) → <b>Akun</b> →
       <b>Redeem Code</b> → masukkan code, lalu hadiah masuk ke <b>mail</b> in-game.
-      Alternatif web resmi: <a href="https://genshin.hoyoverse.com/en/gift" target="_blank" rel="noopener">genshin.hoyoverse.com/en/gift</a>.` },
+      Alternatif web resmi: <a href="https://genshin.hoyoverse.com/en/gift" target="_blank" rel="noopener">genshin.hoyoverse.com/en/gift</a>. },
+  { id:'hsr', name:'Honkai: Star Rail', short:'HSR', dot:'#6F8FEA', cur:['stellar jade','jade'],
+    curLabel:'Total Stellar Jade (code aktif)',
+    sub:'HoYoverse · PC / mobile / PS5',
+    redeem:<h4>Cara redeem Honkai: Star Rail</h4>
+      Buka <b>Phone</b> in-game → titik tiga (...) → <b>Redemption Code</b> → masukkan code.
+      Hadiah dikirim ke <b>mail</b> in-game.
+      Alternatif web resmi: <a href="https://hsr.hoyoverse.com/gift" target="_blank" rel="noopener">hsr.hoyoverse.com/gift</a>. },
   { id:'zzz', name:'Zenless Zone Zero', short:'ZZZ', dot:'#E8A33D', cur:['polychrome'],
     curLabel:'Total Polychrome (code aktif)',
     sub:'HoYoverse · PC / mobile / PS',
-    redeem:`<h4>Cara redeem Zenless Zone Zero</h4>
-      buka menu utama → <b>Settings</b> (ikon gigi) → <b>Account</b> →
+    redeem:<h4>Cara redeem Zenless Zone Zero</h4>
+      Buka menu utama → <b>Settings</b> (ikon gigi) → <b>Account</b> →
       <b>Redeem Code</b> → masukkan code, hadiah dikirim ke <b>mail</b> in-game.
-      Alternatif web resmi: <a href="https://zenless.hoyoverse.com/en/gift" target="_blank" rel="noopener">zenless.hoyoverse.com/en/gift</a>.` },
+      Alternatif web resmi: <a href="https://zenless.hoyoverse.com/en/gift" target="_blank" rel="noopener">zenless.hoyoverse.com/en/gift</a>. },
   { id:'wwa', name:'Wuthering Waves', short:'WuWa', dot:'#1FA97A', cur:['astrite'],
     curLabel:'Total Astrite (code aktif)',
     sub:'Kuro Games · PC / mobile / PS',
-    redeem:`<h4>Cara redeem Wuthering Waves</h4>
-      buka menu profil / pengaturan in-game dan cari opsi
-      <b>Redeem Code / Redemption Code</b> (posisinya sedikit berbeda antar platform) → masukkan code →
-      hadiah dikirim ke <b>mail</b> in-game. WuWa tidak punya halaman redeem web resmi.` },
+    redeem:<h4>Cara redeem Wuthering Waves</h4>
+      Buka menu profil/pengaturan in-game → <b>Redeem Code / Redemption Code</b> →
+      masukkan code → hadiah dikirim ke <b>mail</b> in-game. },
+  { id:'endfield', name:'Arknights: Endfield', short:'Endfield', dot:'#D89A2B', cur:['oroberyl','originium','origeometry'],
+    curLabel:'Total Oroberyl/Originium (code aktif)',
+    sub:'Hypergryph / Gryphline · PC / mobile / PS5',
+    redeem:<h4>Cara redeem Arknights: Endfield</h4>
+      Buka menu in-game → <b>Settings</b> → <b>Account</b> → <b>Redeem Code</b> (atau menu redemption yang tersedia),
+      lalu masukkan code. Hadiah akan dikirim ke in-game mail/inbox sesuai ketentuan reward. },
+  { id:'hok', name:'Honor of Kings', short:'HOK', dot:'#D4A24C', cur:['token','diamond','voucher'],
+    curLabel:'Total hadiah utama (code aktif)',
+    sub:'TiMi Studio / Level Infinite · mobile',
+    redeem:<h4>Cara redeem Honor of Kings</h4>
+      Redeem code Honor of Kings biasanya melalui halaman/event resmi sesuai region.
+      Buka pengumuman resmi game, login akun yang benar, lalu masukkan code.
+      Hadiah akan dikirim ke in-game mail. },
+  { id:'df', name:'Delta Force', short:'Delta', dot:'#5A9A62', cur:['delta coin','coin','mandel','tekniq'],
+    curLabel:'Total hadiah utama (code aktif)',
+    sub:'Team Jade / TiMi Studio · PC / mobile',
+    redeem:<h4>Cara redeem Delta Force</h4>
+      Redeem dilakukan lewat portal/event resmi sesuai region/platform (Garena / Level Infinite / Steam/Epic) atau menu redeem di dalam game.
+      Login akun yang benar, masukkan code, lalu cek in-game mail/hadiah. },
+  { id:'ml', name:'Mobile Legends: Bang Bang', short:'MLBB', dot:'#5C8FE6', cur:['diamond'],
+    curLabel:'Total Diamond (code aktif)',
+    sub:'Moonton · mobile',
+    redeem:<h4>Cara redeem Mobile Legends</h4>
+      Buka situs redeem resmi Mobile Legends: <a href="https://m.mobilelegends.com/en/codexchange" target="_blank" rel="noopener">m.mobilelegends.com/en/codexchange</a>.
+      Masukkan <b>Game ID</b>, <b>Redeem Code</b>, lalu verifikasi. Hadiah dikirim ke mail in-game. },
 ];
 const gameById = id => GAMES.find(g => g.id === id) || GAMES[0];
 
