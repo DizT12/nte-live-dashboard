@@ -1,4 +1,4 @@
-﻿# NTE / Gacha Live Dashboard
+# NTE / Gacha Live Dashboard
 
 Dashboard web untuk memantau **news** dan **redeem code** (real-time di lokal, snapshot di static hosting) untuk:
 - Neverness to Everness (NTE)
