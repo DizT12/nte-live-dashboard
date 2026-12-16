@@ -76,9 +76,9 @@ a{color:var(--accent-ink)}
 
 /* ============ HEADER ============ */
 header{
-  position:sticky;top:0;z-index:5;
-  background:rgba(250,249,245,.86);backdrop-filter:blur(14px) saturate(1.4);
-  -webkit-backdrop-filter:blur(14px) saturate(1.4);
+  position:sticky;top:0;z-index:20;
+  background:rgba(250,249,245,.92);backdrop-filter:blur(14px) saturate(1.2);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);
   border-bottom:1px solid var(--line);
 }
 .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
@@ -145,19 +145,28 @@ button:disabled{opacity:.55;pointer-events:none}
 .gchip.on .gcount{background:var(--accent-bg);color:var(--accent-ink)}
 
 /* ============ SOURCE ROW ============ */
-.srcrow{display:flex;align-items:flex-start;gap:10px;padding:10px 0 12px;border-top:1px solid var(--line);
-  flex-wrap:wrap}
+.srcrow{padding:8px 0 10px;border-top:1px solid var(--line)}
+.srctoggle{
+  width:100%;display:flex;align-items:center;gap:10px;
+  padding:0;border:0;background:transparent;color:inherit;cursor:pointer;
+  font:inherit;text-align:left;box-shadow:none;transform:none;
+}
+.srctoggle:hover{transform:none;border:0}
 .srclabel{font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;
-  color:var(--faint);flex:none;padding-top:7px}
-#sourceList{display:flex;gap:6px;flex-wrap:wrap;min-width:0;flex:1}
-.sname{font-size:11.5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);
-  background:var(--card);color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:5px;
+  color:var(--faint);flex:none}
+.srcmeta{font-size:12px;color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{margin-left:auto;color:var(--faint);flex:none;transition:transform .18s ease}
+.srctoggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+#sourceList{display:flex;gap:6px;flex-wrap:wrap;min-width:0;margin-top:10px}
+#sourceList.collapsed{display:none}
+.sname{font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);
+  background:var(--card);color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:6px;
   max-width:100%;line-height:1.3}
-.sname .ok{color:var(--ok);font-weight:800;flex:none}
-.sname .bad{color:#B44A3A;font-weight:800;flex:none}
-.sname b{color:var(--ok);font-weight:700;background:var(--ok-bg);padding:0 5px;border-radius:5px;flex:none}
-.sname.err{border-color:#E8C4BC;color:#B44A3A;background:#FCF3F0}
-.sname.err .msg{max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sname .ok{color:var(--ok);font-weight:700;flex:none}
+.sname .bad{color:#B44A3A;font-weight:700;flex:none}
+.sname b{color:var(--ink);font-weight:600;flex:none}
+.sname.err{border-color:#E8D6D2;color:#8A4A3F;background:#FCF7F6}
+.sname.err .msg{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 
 /* ============ MAIN ============ */
 main{max-width:1180px;margin:0 auto;padding:26px 24px 70px}
@@ -359,6 +368,7 @@ footer b{color:var(--muted)}
 }
 @media (max-width:640px){
   .wrap,main{padding-left:16px;padding-right:16px}
+  header{position:static;backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}
   .ghead h2{font-size:23px}
   .stat{padding:13px 16px}
   .stat b{font-size:24px}
@@ -373,10 +383,9 @@ footer b{color:var(--muted)}
   .gchip{padding:10px 14px 11px}
   .tabs{width:100%}
   .tab{flex:1;text-align:center;padding:10px 10px}
-  .srcrow{flex-direction:column;align-items:stretch;gap:8px;overflow:hidden}
-  .srclabel{padding-top:0}
-  #sourceList{display:flex;flex-wrap:wrap;gap:8px;width:100%;max-width:100%;min-width:0;overflow:visible}
-  .sname{white-space:normal;flex:0 1 auto;max-width:100%}
+  .srcmeta{max-width:58vw}
+  #sourceList{gap:6px}
+  .sname{white-space:normal;max-width:100%}
   .sname .msg,.sname span:not(.ok):not(.bad){overflow-wrap:anywhere}
   .sname.err .msg{max-width:100%;white-space:normal}
 }
@@ -411,9 +420,13 @@ footer b{color:var(--muted)}
       </div>
     </div>
     <nav class="gametabs" id="gameNav"></nav>
-    <div class="srcrow">
-      <span class="srclabel">Sumber</span>
-      <div id="sourceList"></div>
+    <div class="srcrow" id="srcRow">
+      <button class="srctoggle" id="srcToggle" type="button" aria-expanded="false" aria-controls="sourceList">
+        <span class="srclabel">Sumber</span>
+        <span class="srcmeta" id="srcMeta">memuat…</span>
+        <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div id="sourceList" class="collapsed"></div>
     </div>
   </div>
 </header>
@@ -623,9 +636,14 @@ function render(){
 
   // sumber (khusus game aktif)
   const srcs = (state.sources||[]).filter(s=>s.game===game);
+  const okCount = srcs.filter(s=>s.ok).length;
+  const errCount = srcs.length - okCount;
+  $('#srcMeta').textContent = srcs.length
+    ? (okCount + '/' + srcs.length + ' OK' + (errCount ? ' · ' + errCount + ' bermasalah' : ''))
+    : 'memuat sumber…';
   $('#sourceList').innerHTML = srcs.length ? srcs.map(s=>
     `<span class="sname ${s.ok?'':'err'}" title="${esc(s.error||'OK')}">
-      <span class="${s.ok?'ok':'bad'}">${s.ok?'✓':'✗'}</span>${esc(s.name)}
+      <span class="${s.ok?'ok':'bad'}">${s.ok?'✓':'✕'}</span>${esc(s.name)}
       ${s.ok && s.count!=null ? '<b>'+s.count+'</b>' : ''}
       ${s.ok ? '' : '<span class="msg">'+esc(s.error||'gagal')+'</span>'}</span>`).join('')
     : '<span class="sname">memuat sumber…</span>';
@@ -751,6 +769,28 @@ function copyCode(code, btn){
 }
 
 // ---------- interaksi ----------
+const srcToggle = $('#srcToggle');
+const sourceList = $('#sourceList');
+const isMobile = () => window.matchMedia('(max-width: 640px)').matches;
+function syncSourcePanel(force){
+  if(force === 'close' || (force == null && isMobile())){
+    srcToggle.setAttribute('aria-expanded','false');
+    sourceList.classList.add('collapsed');
+  } else if(force === 'open' || force == null){
+    srcToggle.setAttribute('aria-expanded','true');
+    sourceList.classList.remove('collapsed');
+  }
+}
+srcToggle.onclick = () => {
+  const open = srcToggle.getAttribute('aria-expanded') === 'true';
+  syncSourcePanel(open ? 'close' : 'open');
+};
+window.addEventListener('resize', () => {
+  if(!isMobile()) syncSourcePanel('open');
+  else syncSourcePanel('close');
+});
+syncSourcePanel();
+
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
   t.classList.add('on'); tab=t.dataset.tab;
