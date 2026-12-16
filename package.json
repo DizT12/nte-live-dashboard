@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Gacha live dashboard - news & redeem code tracker (NTE, Genshin, ZZZ, WuWa)",
+  "description": "Gacha live dashboard - news & redeem code tracker (NTE, Genshin, HSR, ZZZ, WuWa, Endfield, HOK, Delta Force, MLBB)",
   "scripts": {
     "start": "node server.mjs",
     "scrape": "node scrape.mjs --once",
