@@ -247,6 +247,84 @@ async function getWuWaNews() {
   }
   return out;
 }
+
+async function getHoKNews() {
+  // Official Honor of Kings global news (best-effort HTML scrape)
+  const html = await getPage('https://www.honorofkings.com/global-en/news.html');
+  const out = [];
+  const seen = new Set();
+  const rx = /<a[^>]*href=\"(?<u>(?:https?:\/\/www\.honorofkings\.com)?\/global-en\/news\/[^\"#?]+\.html)\"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = rx.exec(html))) {
+    const href = m.groups.u.startsWith('http') ? m.groups.u : ('https://www.honorofkings.com' + m.groups.u);
+    if (seen.has(href)) continue;
+    const title = stripTags(m.groups.b);
+    if (!title || title.length < 4) continue;
+    seen.add(href);
+    const id = href.split('/').pop().replace(/\.html$/,'');
+    out.push({
+      id: 'hok:' + id,
+      title,
+      url: href,
+      date: null,
+      category: 'Situs Resmi',
+      summary: '',
+      image: '',
+      source: 'official',
+      sourceName: 'Situs Resmi HOK',
+      official: true,
+    });
+  }
+  if (out.length) return out.slice(0, 30);
+  for (const api of [
+    'https://www.honorofkings.com/global-en/news/index.list.json',
+    'https://www.honorofkings.com/global-en/news/list.json',
+  ]) {
+    try {
+      const json = JSON.parse(await getPage(api));
+      const list = Array.isArray(json) ? json : (json?.data?.list || json?.list || json?.news || []);
+      for (const a of list) {
+        const title = String(a.title || a.sTitle || a.name || '').trim();
+        const url = String(a.url || a.link || a.sUrl || '').trim();
+        if (!title || !url) continue;
+        out.push({ id:'hok:'+(a.id||a.iNewsId||url), title, url: url.startsWith('http')?url:('https://www.honorofkings.com'+url), date: a.date||a.sCreated||null, category:'Situs Resmi', summary:truncate(stripTags(String(a.desc||a.summary||a.sDesc||''))), image:String(a.cover||a.pic||a.sIMG||''), source:'official', sourceName:'Situs Resmi HOK', official:true });
+      }
+      if (out.length) return out.slice(0,30);
+    } catch {}
+  }
+  return out;
+}
+
+async function getMLBBNews() {
+  // Official Mobile Legends news page (best-effort HTML scrape)
+  const html = await getPage('https://m.mobilelegends.com/en/news');
+  const out = [];
+  const seen = new Set();
+  const rx = /<a[^>]*href=\"(?<u>(?:https?:\/\/m\.mobilelegends\.com)?\/en\/news\/[^\"#?]+)\"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = rx.exec(html))) {
+    const href = m.groups.u.startsWith('http') ? m.groups.u : ('https://m.mobilelegends.com' + m.groups.u);
+    if (seen.has(href)) continue;
+    const title = stripTags(m.groups.b);
+    if (!title || title.length < 4) continue;
+    seen.add(href);
+    const id = href.split('/').filter(Boolean).pop();
+    out.push({
+      id: 'mlbb:' + id,
+      title,
+      url: href,
+      date: null,
+      category: 'Situs Resmi',
+      summary: '',
+      image: '',
+      source: 'official',
+      sourceName: 'Situs Resmi MLBB',
+      official: true,
+    });
+  }
+  return out.slice(0, 30);
+}
+
 // ===================== CODE SOURCES =====================
 async function getPrydwenCodes(slug) {
   const html = await getPage(`https://www.prydwen.gg/${slug}/codes`);
@@ -337,23 +415,34 @@ export async function scrapeAll(opts = {}) {
   const firstRun = store.news.size === 0 && store.codes.size === 0;
 
   const newsJobs = [
-    { game:'nte', id:'official', name:'Situs Resmi NTE', fn: () => getOfficialNews() },
-    { game:'nte', id:'steam',    name:'Steam News',      fn: () => getSteamNews('4508340') },
-    { game:'nte', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('nte') },
-    { game:'gi',  id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('genshin') },
-    { game:'gi',  id:'hoyolab',  name:'HoYoLAB',         fn: () => getHoYoLabNews('2') },
-    { game:'zzz', id:'steam',    name:'Steam News',      fn: () => getSteamNews('4162040') },
-    { game:'zzz', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('zzz') },
-    { game:'zzz', id:'hoyolab',  name:'HoYoLAB',         fn: () => getHoYoLabNews('8') },
-    { game:'wwa', id:'steam',    name:'Steam News',      fn: () => getSteamNews('3513350') },
-    { game:'wwa', id:'gachafans',name:'GachaFans',       fn: () => getGachaFansNews('wuwa') },
-    { game:'wwa', id:'kuro',     name:'Situs Resmi WuWa', fn: () => getWuWaNews() },
+    { game:'nte',      id:'official',  name:'Situs Resmi NTE',     fn: () => getOfficialNews() },
+    { game:'nte',      id:'steam',     name:'Steam News',          fn: () => getSteamNews('4508340') },
+    { game:'nte',      id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('nte') },
+    { game:'gi',       id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('genshin') },
+    { game:'gi',       id:'hoyolab',   name:'HoYoLAB',             fn: () => getHoYoLabNews('2') },
+    { game:'hsr',      id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('hsr') },
+    { game:'hsr',      id:'hoyolab',   name:'HoYoLAB',             fn: () => getHoYoLabNews('6') },
+    { game:'zzz',      id:'steam',     name:'Steam News',          fn: () => getSteamNews('4162040') },
+    { game:'zzz',      id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('zzz') },
+    { game:'zzz',      id:'hoyolab',   name:'HoYoLAB',             fn: () => getHoYoLabNews('8') },
+    { game:'wwa',      id:'steam',     name:'Steam News',          fn: () => getSteamNews('3513350') },
+    { game:'wwa',      id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('wuwa') },
+    { game:'wwa',      id:'kuro',      name:'Situs Resmi WuWa',    fn: () => getWuWaNews() },
+    { game:'endfield', id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('endfield') },
+    { game:'hok',      id:'official',  name:'Situs Resmi HOK',     fn: () => getHoKNews() },
+    { game:'df',       id:'steam',     name:'Steam News',          fn: () => getSteamNews('2507950') },
+    { game:'ml',       id:'official',  name:'Situs Resmi MLBB',    fn: () => getMLBBNews() },
   ];
   for (const g of [
-    { game:'nte', pattern:'Neverness|\\bNTE\\b' },
-    { game:'gi',  pattern:'Genshin Impact' },
-    { game:'zzz', pattern:'Zenless Zone Zero|\\bZZZ\\b' },
-    { game:'wwa', pattern:'Wuthering Waves' },
+    { game:'nte',      pattern:'Neverness|\\bNTE\\b' },
+    { game:'gi',       pattern:'Genshin Impact' },
+    { game:'hsr',      pattern:'Honkai:? Star Rail|\\bHSR\\b' },
+    { game:'zzz',      pattern:'Zenless Zone Zero|\\bZZZ\\b' },
+    { game:'wwa',      pattern:'Wuthering Waves' },
+    { game:'endfield', pattern:'Arknights:? Endfield' },
+    { game:'hok',      pattern:'Honor of Kings' },
+    { game:'df',       pattern:'Delta Force' },
+    { game:'ml',       pattern:'Mobile Legends' },
   ]) newsJobs.push({ game:g.game, id:'gematsu', name:'Gematsu', fn: () => getGematsuNews(g.pattern) });
 
   for (const job of newsJobs) {
@@ -374,12 +463,24 @@ export async function scrapeAll(opts = {}) {
   }
 
   const prydwenSlug = { nte:'neverness-to-everness', gi:'genshin-impact', zzz:'zenless', wwa:'wuthering-waves' };
-  const gpSlug      = { nte:'neverness-to-everness-codes', gi:'genshin-impact-codes', zzz:'zenless-zone-zero-codes', wwa:'wuthering-waves-codes' };
-  const gfSlug      = { nte:'nte', gi:'genshin', zzz:'zzz', wwa:'wuwa' };
+  const gpSlug      = {
+    nte:'neverness-to-everness-codes',
+    gi:'genshin-impact-codes',
+    hsr:'honkai-star-rail-codes',
+    zzz:'zenless-zone-zero-codes',
+    wwa:'wuthering-waves-codes',
+    endfield:'arknights-endfield-codes',
+    df:'delta-force-codes',
+  };
+  const gfSlug      = { nte:'nte', gi:'genshin', hsr:'hsr', zzz:'zzz', wwa:'wuwa', endfield:'endfield' };
   const codeJobs = [];
   for (const g of ['nte','gi','zzz','wwa']) {
     codeJobs.push({ game:g, id:'prydwen', name:'Prydwen', fn: () => getPrydwenCodes(prydwenSlug[g]) });
+  }
+  for (const g of ['nte','gi','hsr','zzz','wwa','endfield','df']) {
     codeJobs.push({ game:g, id:'gachapocket', name:'GachaPocket', fn: () => getGachaPocketCodes(gpSlug[g]) });
+  }
+  for (const g of ['nte','gi','hsr','zzz','wwa','endfield']) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
 
