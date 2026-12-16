@@ -479,13 +479,16 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 async function load(){
   try{
-    const r = await fetch('/api/state', {cache:'no-store'});
+    let r = await fetch('/api/state', {cache:'no-store'});
+    if(!r.ok) r = await fetch('./state.json', {cache:'no-store'});
+    if(!r.ok) throw new Error('state not available');
     state = await r.json();
     const now = Date.now();
     GAMES.forEach(g => { if(!(g.id in loadedAt)) loadedAt[g.id] = now; });
     firstEverLoad = false;
     render();
-    $('#livePill').lastChild.textContent = 'LIVE';
+    const isStatic = !location.hostname.match(/^(localhost|127\.0\.0\.1)$/);
+    $('#livePill').lastChild.textContent = isStatic ? 'SNAPSHOT' : 'LIVE';
     $('#livePill').classList.remove('off'); $('#livePill').classList.add('live');
     $('#liveDot').classList.remove('off');
   }catch(e){
@@ -711,11 +714,16 @@ $('#newsSearch').oninput = renderNews;
 $('#refreshBtn').onclick = async ()=>{
   const b = $('#refreshBtn'); b.textContent='…'; b.disabled = true;
   try{
-    await fetch('/api/refresh');
+    const r = await fetch('/api/refresh');
+    if(!r.ok) throw new Error('no api');
     toast('Scrape dijalankan…');
     setTimeout(load, 2500);
-  }catch(e){ toast('Gagal refresh'); }
-  setTimeout(()=>{ b.textContent='⟳ Refresh Sekarang'; b.disabled=false; }, 2500);
+  }catch(e){
+    // Static hosting (e.g. Vercel): no scraper backend, just reload the snapshot.
+    await load();
+    toast('Menampilkan snapshot terakhir');
+  }
+  setTimeout(()=>{ b.textContent='⟳ Refresh Sekarang'; b.disabled=false; }, 1200);
 };
 
 load();
