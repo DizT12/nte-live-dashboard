@@ -1,0 +1,15 @@
+﻿{
+  "name": "nte-live-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gacha live dashboard - news & redeem code tracker (NTE, Genshin, ZZZ, WuWa)",
+  "scripts": {
+    "start": "node server.mjs",
+    "scrape": "node scrape.mjs --once",
+    "scrape:watch": "node scrape.mjs --interval 300"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
