@@ -11,7 +11,7 @@ import path from 'path';
 
 const LIVE_FILE = '/tmp/nte-live-state.json';
 const META_FILE = '/tmp/nte-live-meta.json';
-const FRESH_MS = 180000; // cache dianggap fresh 3 menit
+const FRESH_MS = 60000; // cache 1 menit; // cache dianggap fresh 3 menit
 const MAX_WAIT_MS = 45000;
 
 let inflight = null;
