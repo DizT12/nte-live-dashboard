@@ -261,7 +261,9 @@ async function getHoKNews() {
   const ids = new Set();
   for (const page of pages) {
     let html = '';
-    try { html = await getPage(page); } catch { continue; }
+    try { html = await getPage(page); } catch {
+      try { html = await chromiumGet(page, { waitMs: 4000 }); } catch { continue; }
+    }
     // strip HTML comments so we don't pick template links
     const clean = html.replace(/<!--[\s\S]*?-->/g, ' ');
     const rx = /href="(?<u>(?:https?:\/\/www\.honorofkings\.com)?(?:\.\/|\/global-en\/)?[^"#]*news-detail\.html[^"#]*content_id=(?<id>[a-f0-9]+)[^"#]*(?:father_content_id=(?<fid>[a-f0-9]+))?[^"]*)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
@@ -347,7 +349,41 @@ async function getHoKNews() {
   return cleaned.slice(0, 30);
 }
 
+const MLBB_EXTRACT = () => {
+  const out = [];
+  for (const el of document.querySelectorAll('*')) {
+    if (el.children.length === 0 && /\d{4}-\d{2}-\d{2}/.test(el.textContent || '')) {
+      let p = el, card = null;
+      for (let k = 0; k < 8 && p; k++) { if ((p.innerText || '').trim().length > 25) { card = p; break; } p = p.parentElement; }
+      if (card) out.push((card.innerText || '').trim().replace(/\s+/g, ' '));
+    }
+  }
+  return [...new Set(out)];
+};
+
 async function getMLBBNews() {
+  // Situs MLBB SPA penuh -> render pakai chromium (VPS), fallback scrape HTML mentah
+  try {
+    const cards = await chromiumEval('https://m.mobilelegends.com/en/news', MLBB_EXTRACT, { waitMs: 4000, scrolls: 5 });
+    const out = [], seen = new Set();
+    for (const full of cards) {
+      const dm = full.match(/(\d{4}-\d{2}-\d{2})/);
+      if (!dm) continue;
+      let title = full.slice(0, full.indexOf(dm[1])).replace(/[\s\-–—]+$/, '').trim();
+      title = title.replace(/\bAnnouncement\b/gi, '').trim();
+      title = title.replace(/\s+\d{3,}\s*$/, '').trim(); // buang nomor announcement
+      if (!title || title.length < 6) continue;
+      const id = title.toLowerCase().replace(/\W+/g, '') + dm[1];
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id: 'mlbb:' + id, title, url: 'https://m.mobilelegends.com/en/news', date: dm[1] + 'T00:00:00Z', category: 'Situs Resmi', summary: '', image: '', source: 'official', sourceName: 'Situs Resmi MLBB', official: true });
+    }
+    if (out.length) return out.slice(0, 20);
+  } catch {}
+  return getMLBBNewsFallback();
+}
+
+async function getMLBBNewsFallback() {
   // Official Mobile Legends news page (best-effort; site is JS-heavy and can be slow)
   const pages = [
     'https://www.mobilelegends.com/en/news',
@@ -433,14 +469,66 @@ async function jinaGet(url, timeoutMs = 20000) {
   }
 }
 
-async function getPrydwenCodes(slug) {
-  let html, mode = 'html';
+// Chromium headless untuk situs yang full-JS / blokir datacenter (opsional —
+// di Vercel otomatis skip karena gak ada browser, di VPS jalan penuh)
+let _chromium = null;
+const PW_PATH = process.env.PW_CORE || '/workspace/aiweb/node_modules/playwright-core/index.mjs';
+const CHROME_PATH = '/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
+async function getBrowser() {
+  if (_chromium) return _chromium;
+  const pw = await import(PW_PATH);
+  _chromium = await pw.chromium.launch({ executablePath: CHROME_PATH, args: ['--no-sandbox'] });
+  return _chromium;
+}
+async function chromiumGet(url, { waitMs = 4000, scrolls = 0, timeoutMs = 30000 } = {}) {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ userAgent: UA });
   try {
-    html = await getPage(`https://www.prydwen.gg/${slug}/codes`);
-    if (!html.includes('code-card')) throw new Error('struktur berubah');
-  } catch {
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    if (res && res.status() >= 400) throw new Error('HTTP ' + res.status());
+    await page.waitForTimeout(waitMs);
+    for (let i = 0; i < scrolls; i++) {
+      await page.mouse.wheel(0, 2200).catch(() => {});
+      await page.waitForTimeout(1200);
+    }
+    return await page.content();
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+async function chromiumEval(url, evaluateFn, { waitMs = 4000, scrolls = 0, timeoutMs = 35000 } = {}) {
+  const browser = await getBrowser();
+  const page = await browser.newPage({ userAgent: UA });
+  try {
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    if (res && res.status() >= 400) throw new Error('HTTP ' + res.status());
+    await page.waitForTimeout(waitMs);
+    for (let i = 0; i < scrolls; i++) {
+      await page.mouse.wheel(0, 2200).catch(() => {});
+      await page.waitForTimeout(1200);
+    }
+    return await page.evaluate(evaluateFn);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+async function getPrydwenCodes(slug) {
+  const url = `https://www.prydwen.gg/${slug}/codes`;
+  let html = null, mode = null;
+  // 1) direct fetch, 2) chromium (kalau ada), 3) jina markdown
+  for (const attempt of [
+    () => getPage(url),
+    () => chromiumGet(url, { waitMs: 4000 }),
+  ]) {
+    try {
+      const h = await attempt();
+      if (h.includes('code-card')) { html = h; mode = 'html'; break; }
+    } catch {}
+  }
+  if (!html) {
     // 403 / Cloudflare -> fallback markdown via reader proxy
-    html = await jinaGet(`https://www.prydwen.gg/${slug}/codes`);
+    html = await jinaGet(url);
     mode = 'md';
   }
   const out = [];
