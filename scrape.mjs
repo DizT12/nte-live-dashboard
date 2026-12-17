@@ -251,81 +251,73 @@ async function getWuWaNews() {
 async function getHoKNews() {
   // Official Honor of Kings global news (best-effort; site structure changes often)
   const pages = [
+    'https://www.honorofkings.com/global-en/',
     'https://www.honorofkings.com/global-en/news-list.html',
     'https://www.honorofkings.com/global-en/news/index.html',
-    'https://www.honorofkings.com/global-en/news.html',
-    'https://www.honorofkings.com/global-en/',
   ];
   const out = [];
   const seen = new Set();
+  const ids = new Set();
   for (const page of pages) {
     let html = '';
     try { html = await getPage(page); } catch { continue; }
-    const rx = /<a[^>]*href="(?<u>(?:https?:\/\/www\.honorofkings\.com)?\/global-en\/[^"#?]*news-detail[^"#]*content_id=(?<id>[^"&#]+)[^"]*)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
+    // strip HTML comments so we don't pick template links
+    const clean = html.replace(/<!--[\s\S]*?-->/g, ' ');
+    const rx = /href="(?<u>(?:https?:\/\/www\.honorofkings\.com)?(?:\.\/|\/global-en\/)?[^"#]*news-detail\.html[^"#]*content_id=(?<id>[a-f0-9]+)[^"#]*(?:father_content_id=(?<fid>[a-f0-9]+))?[^"]*)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
     let m;
-    while ((m = rx.exec(html))) {
-      let href = m.groups.u;
+    while ((m = rx.exec(clean))) {
+      const contentId = m.groups.id;
+      if (ids.has(contentId)) continue;
+      ids.add(contentId);
+      let href = m.groups.u.replace(/&amp;/g, '&');
       if (href.startsWith('./')) href = 'https://www.honorofkings.com/global-en/' + href.slice(2);
       else if (href.startsWith('/')) href = 'https://www.honorofkings.com' + href;
       else if (!href.startsWith('http')) href = 'https://www.honorofkings.com/global-en/' + href;
-      href = href.replace(/&amp;/g, '&');
       if (seen.has(href)) continue;
-      const title = stripTags(m.groups.b).replace(/\s+/g,' ').trim();
       seen.add(href);
-      out.push({ id:'hok:' + m.groups.id, title: (title && title.length >= 4 && !/^read more$/i.test(title)) ? title : '', url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi HOK', official:true, _needTitle: !(title && title.length >= 4 && !/^read more$/i.test(title)) });
+      const title = stripTags(m.groups.b).replace(/\s+/g,' ').trim();
+      const goodTitle = title && title.length >= 4 && !/^read more$/i.test(title) && !/^news detail/i.test(title);
+      out.push({ id:'hok:' + contentId, title: goodTitle ? title : '', url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi HOK', official:true, _needTitle: !goodTitle });
     }
-    // fallback: generic news links
-    if (!out.length) {
-      const rx2 = /<a[^>]*href="(?<u>(?:https?:\/\/www\.honorofkings\.com)?\/global-en\/[^"#?]*news[^"#?]*\/[^"#?]+\.html)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
-      while ((m = rx2.exec(html))) {
-        const href = m.groups.u.startsWith('http') ? m.groups.u : ('https://www.honorofkings.com' + (m.groups.u.startsWith('/')?'':'/') + m.groups.u);
+    // also collect raw content_id pairs (in case links are not normal anchors)
+    if (out.length < 5) {
+      const rx2 = /news-detail\.html\?[^"' <>\n]*?content_id=([a-f0-9]+)(?:[^"' <>\n]*?father_content_id=([a-f0-9]+))?/gi;
+      while ((m = rx2.exec(clean))) {
+        const contentId = m[1];
+        const fatherId = m[2] || contentId;
+        if (ids.has(contentId)) continue;
+        ids.add(contentId);
+        const href = `https://www.honorofkings.com/global-en/news-detail.html?secondary_label=576&father_content_id=${fatherId}&content_id=${contentId}`;
         if (seen.has(href)) continue;
-        const title = stripTags(m.groups.b).replace(/\s+/g,' ').trim();
-        if (!title || title.length < 4) continue;
         seen.add(href);
-        out.push({ id:'hok:'+href.split('/').pop().replace(/\.html$/,''), title, url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi HOK', official:true });
+        out.push({ id:'hok:' + contentId, title:'', url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi HOK', official:true, _needTitle:true });
       }
     }
-    if (out.length) break;
   }
   // Resolve missing titles from detail pages (limited)
-  const need = out.filter(x => x._needTitle).slice(0, 10);
+  const need = out.filter(x => x._needTitle).slice(0, 12);
   await Promise.allSettled(need.map(async (it) => {
     try {
       const html = await getPage(it.url, 15000);
-      const t = (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] || '';
-      const title = decodeHtml(t).replace(/\s*[|\-–—].*$/,'').trim();
-      if (title && title.length >= 4) it.title = title;
+      const t = (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+        || html.match(/<meta[^>]+name=["']twitter:title["'][^>]+content=["']([^"']+)["']/i)
+        || html.match(/<title[^>]*>([^<]+)<\/title>/i)
+        || [])[1] || '';
+      let title = decodeHtml(t).replace(/\s*[|\-–—]\s*Honor of Kings.*$/i,'').replace(/\s*[|\-–—].*$/,'').trim();
+      if (title && title.length >= 4 && !/^honor of kings$/i.test(title)) it.title = title;
+      // try to get date/image
+      const img = (html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)||[])[1] || '';
+      if (img && !it.image) it.image = img;
+      const desc = (html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)||[])[1] || '';
+      if (desc && !it.summary) it.summary = truncate(decodeHtml(desc), 220);
     } catch {}
   }));
   const cleaned = out.map(({_needTitle, ...rest}) => rest).filter(x => x.title && x.title.length >= 4);
-  // JSON fallbacks (best-effort)
-  if (!cleaned.length) {
-    for (const api of [
-      'https://www.honorofkings.com/global-en/news/index.list.json',
-      'https://www.honorofkings.com/global-en/news/list.json',
-    ]) {
-      try {
-        const json = JSON.parse(await getPage(api));
-        const list = Array.isArray(json) ? json : (json?.data?.list || json?.list || json?.news || json?.data || []);
-        for (const a of (Array.isArray(list) ? list : [])) {
-          const title = String(a.title || a.sTitle || a.name || '').trim();
-          const url = String(a.url || a.link || a.sUrl || a.sAuthor || '').trim();
-          if (!title || !url) continue;
-          const full = url.startsWith('http') ? url : ('https://www.honorofkings.com' + (url.startsWith('/')?'':'/') + url);
-          if (seen.has(full)) continue;
-          seen.add(full);
-          cleaned.push({ id:'hok:'+(a.id||a.iNewsId||full.split('/').pop().replace(/\.html$/,'')), title, url:full, date:a.date||a.sCreated||a.publishTime||null, category:'Situs Resmi', summary:truncate(stripTags(String(a.desc||a.summary||a.sDesc||a.content||''))), image:String(a.cover||a.pic||a.sIMG||a.image||''), source:'official', sourceName:'Situs Resmi HOK', official:true });
-        }
-        if (cleaned.length) break;
-      } catch {}
-    }
-  }
   return cleaned.slice(0, 30);
 }
 
 async function getMLBBNews() {
-  // Official Mobile Legends news page (best-effort; site can be slow/JS-heavy)
+  // Official Mobile Legends news page (best-effort; site is JS-heavy and can be slow)
   const pages = [
     'https://www.mobilelegends.com/en/news',
     'https://m.mobilelegends.com/en/news',
@@ -336,21 +328,53 @@ async function getMLBBNews() {
   for (const page of pages) {
     let html = '';
     try { html = await getPage(page, 20000); } catch { continue; }
-    const rx = /<a[^>]*href="(?<u>(?:https?:\/\/(?:www|m|play)\.mobilelegends\.com)?\/(?:en\/)?news\/[^"#?]+)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
+    // Try to discover detail URLs in rendered/embedded content
+    const rx = /https?:\/\/(?:www|m|play)\.mobilelegends\.com\/en\/news\/detail\/[a-zA-Z0-9_-]+|\/en\/news\/detail\/[a-zA-Z0-9_-]+/g;
     let m;
     while ((m = rx.exec(html))) {
-      let href = m.groups.u;
+      let href = m[0];
       if (href.startsWith('/')) href = 'https://www.mobilelegends.com' + href;
       if (seen.has(href)) continue;
-      const title = stripTags(m.groups.b).replace(/\s+/g,' ').trim();
-      if (!title || title.length < 4 || /^news$/i.test(title)) continue;
       seen.add(href);
       const id = href.split('/').filter(Boolean).pop();
-      out.push({ id:'mlbb:'+id, title, url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi MLBB', official:true });
+      out.push({ id:'mlbb:'+id, title:'', url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi MLBB', official:true, _needTitle:true });
+    }
+    // fallback: normal anchors
+    if (!out.length) {
+      const rx2 = /<a[^>]*href="(?<u>(?:https?:\/\/(?:www|m|play)\.mobilelegends\.com)?\/(?:en\/)?news\/[^"#?]+)"[^>]*>(?<b>[\s\S]*?)<\/a>/gi;
+      while ((m = rx2.exec(html))) {
+        let href = m.groups.u;
+        if (href.startsWith('/')) href = 'https://www.mobilelegends.com' + href;
+        if (seen.has(href)) continue;
+        const title = stripTags(m.groups.b).replace(/\s+/g,' ').trim();
+        if (!title || title.length < 4 || /^news$/i.test(title)) continue;
+        seen.add(href);
+        const id = href.split('/').filter(Boolean).pop();
+        out.push({ id:'mlbb:'+id, title, url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi MLBB', official:true });
+      }
     }
     if (out.length) break;
   }
-  return out.slice(0, 30);
+
+  // Resolve titles for detail links (limited, best-effort)
+  const need = out.filter(x => x._needTitle).slice(0, 8);
+  await Promise.allSettled(need.map(async (it) => {
+    try {
+      const html = await getPage(it.url, 15000);
+      const t = (html.match(/<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']/i)
+        || html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] || '';
+      const title = decodeHtml(t).replace(/\s*[|\-–—]\s*Mobile Legends.*$/i,'').trim();
+      if (title && title.length >= 4) it.title = title;
+      const img = (html.match(/<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']/i)||[])[1] || '';
+      if (img) it.image = img;
+      const desc = (html.match(/<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']/i)||[])[1] || '';
+      if (desc) it.summary = truncate(decodeHtml(desc), 220);
+    } catch {}
+  }));
+
+  const cleaned = out.map(({_needTitle, ...rest}) => rest).filter(x => x.title && x.title.length >= 4);
+  // Fallback: MLBB news via Liquipedia RSS-like page is not stable; keep Gematsu as secondary (already in newsJobs)
+  return cleaned.slice(0, 30);
 }
 
 // ===================== CODE SOURCES =====================
@@ -458,10 +482,8 @@ export async function scrapeAll(opts = {}) {
     { game:'wwa',      id:'kuro',      name:'Situs Resmi WuWa',    fn: () => getWuWaNews() },
     { game:'endfield', id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('endfield') },
     { game:'hok',      id:'official',  name:'Situs Resmi HOK',     fn: () => getHoKNews() },
-    { game:'hok',      id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('honor-of-kings') },
     { game:'df',       id:'steam',     name:'Steam News',          fn: () => getSteamNews('2507950') },
     { game:'ml',       id:'official',  name:'Situs Resmi MLBB',    fn: () => getMLBBNews() },
-    { game:'ml',       id:'gachafans', name:'GachaFans',           fn: () => getGachaFansNews('mobile-legends') },
   ];
   for (const g of [
     { game:'nte',      pattern:'Neverness|\\bNTE\\b' },
@@ -502,7 +524,7 @@ export async function scrapeAll(opts = {}) {
     endfield:'arknights-endfield-codes',
     df:'delta-force-codes',
   };
-  const gfSlug      = { nte:'nte', gi:'genshin', hsr:'hsr', zzz:'zzz', wwa:'wuwa', endfield:'endfield', ml:'mobile-legends', hok:'honor-of-kings' };
+  const gfSlug      = { nte:'nte', gi:'genshin', hsr:'hsr', zzz:'zzz', wwa:'wuwa', endfield:'endfield' };
   const codeJobs = [];
   for (const g of ['nte','gi','zzz','wwa']) {
     codeJobs.push({ game:g, id:'prydwen', name:'Prydwen', fn: () => getPrydwenCodes(prydwenSlug[g]) });
@@ -510,7 +532,7 @@ export async function scrapeAll(opts = {}) {
   for (const g of ['nte','gi','hsr','zzz','wwa','endfield','df']) {
     codeJobs.push({ game:g, id:'gachapocket', name:'GachaPocket', fn: () => getGachaPocketCodes(gpSlug[g]) });
   }
-  for (const g of ['nte','gi','hsr','zzz','wwa','endfield','ml','hok']) {
+  for (const g of ['nte','gi','hsr','zzz','wwa','endfield']) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
 
