@@ -6,7 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATE_FILE = path.join(__dirname, 'state.json');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-async function getPage(url, timeoutMs = 25000) {
+async function getPage(url, timeoutMs = 12000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -378,9 +378,39 @@ async function getMLBBNews() {
 }
 
 // ===================== CODE SOURCES =====================
+// Reader proxy untuk situs yang blokir IP datacenter (403)
+async function jinaGet(url, timeoutMs = 20000) {
+  const txt = await getPage('https://r.jina.ai/' + url, timeoutMs);
+  if (txt.length < 400) throw new Error('jina: konten terlalu pendek');
+  return txt;
+}
+
 async function getPrydwenCodes(slug) {
-  const html = await getPage(`https://www.prydwen.gg/${slug}/codes`);
+  let html, mode = 'html';
+  try {
+    html = await getPage(`https://www.prydwen.gg/${slug}/codes`);
+    if (!html.includes('code-card')) throw new Error('struktur berubah');
+  } catch {
+    // 403 / Cloudflare -> fallback markdown via reader proxy
+    html = await jinaGet(`https://www.prydwen.gg/${slug}/codes`);
+    mode = 'md';
+  }
   const out = [];
+  if (mode === 'md') {
+    const re = /^###\s+`([^`]+)`([\s\S]*?)(?=^###\s|\s*$)/gmi;
+    let m;
+    while ((m = re.exec(html))) {
+      const code = m[1].trim();
+      const body = m[2];
+      if (!code || /^\d/.test(code)) continue;
+      const status = /\bExpired\b/i.test(body) ? 'expired' : 'active';
+      const rew = body.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\*\*/g, '')
+        .split('\n').map(s => s.trim())
+        .filter(s => s && !/^(Active|Expired|Livestream|Copy|Table of|Redeem)/i.test(s))[0] || '';
+      out.push({ code, status, rewards: truncate(rew, 300), expires: null });
+    }
+    return out;
+  }
   // active cards
   const cardRx = /<article class="code-card" data-code="(?<c>[^"]*)"(?<attrs>[^>]*)>(?<b>[\s\S]*?)<\/article>/g;
   let m;
@@ -405,8 +435,28 @@ async function getPrydwenCodes(slug) {
 }
 
 async function getGachaPocketCodes(slug) {
-  const html = await getPage(`https://gachapocket.com/${slug}`);
+  let html, mode = 'html';
+  try {
+    html = await getPage(`https://gachapocket.com/${slug}`);
+    if (!html.includes('gp-code-text')) throw new Error('struktur berubah');
+  } catch {
+    html = await jinaGet(`https://gachapocket.com/${slug}`);
+    mode = 'md';
+  }
   const out = [];
+  if (mode === 'md') {
+    const tables = [...html.matchAll(/\|\s*Code\s*\|[\s\S]*?\n(?:\|[^\n]*\n)+/g)].map(m => m[0]);
+    tables.forEach((t, i) => {
+      const status = i === 0 ? 'active' : 'expired';
+      for (const line of t.split('\n')) {
+        const cells = line.split('|').map(s => s.trim());
+        const cm = cells[1] && cells[1].match(/`([^`]+)`/);
+        if (!cm) continue;
+        out.push({ code: cm[1], status, rewards: truncate(cells[3] || '', 300), expires: null, added: cells[2] || '' });
+      }
+    });
+    return out;
+  }
   const tables = [...html.matchAll(/<table[\s\S]*?<\/table>/gi)].map(x=>x[0]).filter(t=>t.includes('gp-code-text'));
   let tblIndex = 0;
   for (const t of tables) {
@@ -441,10 +491,10 @@ async function getGachaFansCodes(section) {
   return out;
 }
 // ===================== ORCHESTRATION / MERGE =====================
-function loadState() {
+function loadState(file = STATE_FILE) {
   try {
-    if (fs.existsSync(STATE_FILE)) {
-      const obj = JSON.parse(fs.readFileSync(STATE_FILE,'utf8'));
+    if (fs.existsSync(file)) {
+      const obj = JSON.parse(fs.readFileSync(file,'utf8'));
       const store = { news: new Map(), codes: new Map() };
       if (obj && obj.ver === 2) {
         for (const n of (obj.news||[])) { if (n && n.id) store.news.set(String(n.id), n); }
@@ -460,7 +510,8 @@ function nowIso(){ return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'); }
 
 export async function scrapeAll(opts = {}) {
   const intervalSec = opts.intervalSec || 300;
-  const { store } = loadState();
+  const statePath = opts.stateFile || STATE_FILE;
+  const { store } = loadState(statePath);
   const now = nowIso();
   const srcStatus = [];
   const newItems = [];
@@ -497,9 +548,13 @@ export async function scrapeAll(opts = {}) {
     { game:'ml',       pattern:'Mobile Legends' },
   ]) newsJobs.push({ game:g.game, id:'gematsu', name:'Gematsu', fn: () => getGematsuNews(g.pattern) });
 
-  for (const job of newsJobs) {
+  // Semua job dijalankan PARALEL — penting untuk serverless (deadline ketat)
+  const newsResults = await Promise.allSettled(newsJobs.map(j => j.fn()));
+  for (let i = 0; i < newsJobs.length; i++) {
+    const job = newsJobs[i], r = newsResults[i];
     let items=[], ok=true, err='';
-    try { items = await job.fn(); } catch(e) { ok=false; err = e?.message || String(e); items=[]; }
+    if (r.status === 'fulfilled') items = Array.isArray(r.value) ? r.value : [];
+    else { ok=false; err = r.reason?.message || String(r.reason); }
     srcStatus.push({ game:job.game, id:job.id, name:job.name, ok, error:err, count: items.length });
     for (const it of items) {
       const key = `${job.game}/${String(it.id)}`;
@@ -536,9 +591,12 @@ export async function scrapeAll(opts = {}) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
 
-  for (const job of codeJobs) {
+  const codeResults = await Promise.allSettled(codeJobs.map(j => j.fn()));
+  for (let i = 0; i < codeJobs.length; i++) {
+    const job = codeJobs[i], r = codeResults[i];
     let items=[], ok=true, err='';
-    try { items = await job.fn(); } catch(e) { ok=false; err = e?.message || String(e); items=[]; }
+    if (r.status === 'fulfilled') items = Array.isArray(r.value) ? r.value : [];
+    else { ok=false; err = r.reason?.message || String(r.reason); }
     srcStatus.push({ game:job.game, id:job.id, name:job.name, ok, error:err, count: items.length });
     for (const it of items) {
       const codeStr = String(it.code||'').trim();
@@ -620,7 +678,7 @@ export async function scrapeAll(opts = {}) {
     news: newsList,
     codes: codeList,
   };
-  fs.writeFileSync(STATE_FILE, JSON.stringify(stateObj));
+  if (opts.write !== false) fs.writeFileSync(statePath, JSON.stringify(stateObj));
   return { state: stateObj, newItems };
 }
 

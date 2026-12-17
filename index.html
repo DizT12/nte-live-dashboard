@@ -387,7 +387,7 @@ footer .wrap{max-width:1120px}
 
 <footer>
   <div class="wrap" id="foot">
-    Data dikumpulkan otomatis dari sumber publik. Di hosting statis, halaman menampilkan snapshot yang diperbarui berkala.
+    Data dikumpulkan otomatis & real-time dari sumber publik (scrape live di server).
     Sumber: situs resmi game, HoYoLAB, Steam News, GachaFans, Gematsu, Prydwen, GachaPocket. Status kode dikonfirmasi silang dari beberapa sumber bila tersedia.
   </div>
 </footer>
@@ -478,18 +478,24 @@ let firstEverLoad = true;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   setTimeout(()=>t.classList.remove('show'), 1600); }
 
+let liveOk = false;
+
+async function applyState(state){
+  const now = Date.now();
+  GAMES.forEach(g => { if(!(g.id in loadedAt)) loadedAt[g.id] = now; });
+  firstEverLoad = false;
+  render();
+}
+
 async function load(){
   try{
     let r = await fetch('/api/state', {cache:'no-store'});
     if(!r.ok) r = await fetch('./state.json', {cache:'no-store'});
     if(!r.ok) throw new Error('state not available');
     state = await r.json();
-    const now = Date.now();
-    GAMES.forEach(g => { if(!(g.id in loadedAt)) loadedAt[g.id] = now; });
-    firstEverLoad = false;
-    render();
-    const isStatic = !location.hostname.match(/^(localhost|127\.0\.0\.1)$/);
-    $('#liveText').textContent = isStatic ? 'Snapshot' : 'Live';
+    applyState(state);
+    liveOk = true;
+    $('#liveText').textContent = 'Live';
     $('#livePill').classList.remove('off');
     $('#liveDot').classList.remove('off');
   }catch(e){
@@ -497,6 +503,26 @@ async function load(){
     $('#livePill').classList.add('off');
     $('#liveDot').classList.add('off');
   }
+}
+
+// auto-refresh live scrape tiap 2.5 menit, di background tanpa mengganggu UI
+let refreshing = false;
+async function autoRefresh(silent = true){
+  if(refreshing) return;
+  refreshing = true;
+  try{
+    const r = await fetch('/api/refresh', {cache:'no-store'});
+    const j = await r.json();
+    if(r.ok && j.state){
+      state = j.state;
+      applyState(state);
+      liveOk = !!j.live;
+      $('#liveText').textContent = j.live ? 'Live' : 'Live · scraping…';
+      $('#livePill').classList.remove('off');
+      $('#liveDot').classList.remove('off');
+    }
+  }catch(e){ /* biarkan data terakhir tampil */ }
+  refreshing = false;
 }
 
 // ---------- util ----------
@@ -742,20 +768,26 @@ $('#newsSearch').oninput = renderNews;
 $('#refreshBtn').onclick = async ()=>{
   const b = $('#refreshBtn'); b.textContent='Memuat...'; b.disabled = true;
   try{
-    const r = await fetch('/api/refresh');
+    const r = await fetch('/api/refresh', {cache:'no-store'});
     if(!r.ok) throw new Error('no api');
-    toast('Scrape dijalankan…');
-    setTimeout(load, 2500);
+    const j = await r.json();
+    if(j.state){
+      state = j.state;
+      applyState(state);
+      $('#liveText').textContent = j.live ? 'Live' : 'Live · scraping…';
+    }
+    toast(j.live ? 'Data live terbaru dimuat' : 'Scrape masih jalan, coba lagi sebentar');
   }catch(e){
-    // Static hosting (e.g. Vercel): no scraper backend, just reload the snapshot.
     await load();
     toast('Menampilkan snapshot terakhir');
   }
-  setTimeout(()=>{ b.textContent='Refresh'; b.disabled=false; }, 1200);
+  setTimeout(()=>{ b.textContent='Refresh'; b.disabled=false; }, 600);
 };
 
 load();
-setInterval(load, 5000);
+setInterval(load, 8000);            // tarik state terbaru tiap 8 dtk
+autoRefresh();                       // pertama kali: coba langsung live scrape
+setInterval(autoRefresh, 150000);   // lalu tiap 2.5 menit
 </script>
 </body>
 </html>
