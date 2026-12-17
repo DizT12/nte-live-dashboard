@@ -612,7 +612,26 @@ async function getGachaPocketCodes(slug) {
   return out;
 }
 
-// MLBB codes via GamingOnPhone (satu-satunya sumber yang gak blokir datacenter)
+// MLBB codes via Dexerto (diupdate rutin, code lowercase = case-sensitive)
+async function getDexertoMLBBCodes() {
+  const html = await getPage('https://www.dexerto.com/gaming/mobile-legends-bang-bang-codes-ml-diamonds-magic-dust-1740586/', 20000);
+  const tables = [...html.matchAll(/<table[^>]*>[\s\S]*?<\/table>/gi)].map(x => x[0]);
+  const out = [];
+  tables.forEach((t, i) => {
+    // tabel pertama = aktif, sisanya blok expired
+    const status = i === 0 ? 'active' : 'expired';
+    for (const row of [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]) {
+      const cells = [...row[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x => stripTags(x[1]));
+      if (cells.length < 2) continue;
+      const code = (cells[0] || '').trim();
+      if (!code || !/^[A-Za-z0-9]{5,17}$/.test(code) || /code/i.test(code)) continue;
+      out.push({ code, status, rewards: truncate(cells[1] || '', 300), expires: null });
+    }
+  });
+  return out;
+}
+
+// MLBB codes via GamingOnPhone (cadangan; baris >45 hari otomatis expired)
 async function getMLBBCodes() {
   const html = await getPage('https://gamingonphone.com/guides/mobile-legends-redeem-codes/');
   const activeIdx = html.search(/ACTIVE!/i);
@@ -620,13 +639,18 @@ async function getMLBBCodes() {
   let expiredIdx = html.slice(activeIdx + 10).search(/EXPIRED/i);
   expiredIdx = expiredIdx < 0 ? html.length : activeIdx + 10 + expiredIdx;
   const out = [];
+  const now = Date.now();
   for (const [seg, status] of [[html.slice(activeIdx, expiredIdx), 'active'], [html.slice(expiredIdx), 'expired']]) {
     for (const row of [...seg.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]) {
       const tds = [...row[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x => stripTags(x[1]));
       if (tds.length < 2) continue;
       const code = (tds[1] || '').trim();
       if (!code || !/^[A-Z0-9]{5,20}$/i.test(code) || /code/i.test(tds[0]||'')) continue;
-      out.push({ code: code.toUpperCase(), status, rewards: truncate(tds[2] || '', 300), expires: tds[3] && tds[3] !== 'TBA' ? tds[3] : null, added: tds[0] || '' });
+      let st = status;
+      // tanggal rilis di kolom pertama — kalau terlalu lama, tandai expired
+      const d = new Date(tds[0]);
+      if (status === 'active' && !isNaN(d) && (now - d.getTime()) > 45*86400*1000) st = 'expired';
+      out.push({ code: code.toUpperCase(), status: st, rewards: truncate(tds[2] || '', 300), expires: tds[3] && tds[3] !== 'TBA' ? tds[3] : null, added: tds[0] || '' });
     }
   }
   return out;
@@ -809,6 +833,7 @@ export async function scrapeAll(opts = {}) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
   codeJobs.push({ game:'ml', id:'gamingonphone', name:'GamingOnPhone', fn: () => getMLBBCodes() });
+  codeJobs.push({ game:'ml', id:'dexerto', name:'Dexerto', fn: () => getDexertoMLBBCodes() });
   // sumber sosial (best-effort — status 'unknown' sampai dikonfirmasi sumber lain)
   codeJobs.push({ game:'ml', id:'youtube', name:'YouTube', fn: () => getYouTubeCodesFor('ml', 'mobile legends redeem code') });
   codeJobs.push({ game:'ml', id:'tiktok', name:'TikTok', fn: () => getTikTokCodesFor('ml', 'mlbb redeem code') });
