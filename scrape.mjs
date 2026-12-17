@@ -410,10 +410,27 @@ async function getMLBBNews() {
 
 // ===================== CODE SOURCES =====================
 // Reader proxy untuk situs yang blokir IP datacenter (403)
+// + cache agresif (RAM 1 jam, file /tmp sebagai cadangan) biar hemat kuota free-tier
+const _jinaCache = new Map();
+function _jinaFile(url){ return '/tmp/jina-' + Buffer.from(url).toString('base64').replace(/\W/g, '') + '.txt'; }
 async function jinaGet(url, timeoutMs = 20000) {
-  const txt = await getPage('https://r.jina.ai/' + url, timeoutMs);
-  if (txt.length < 400) throw new Error('jina: konten terlalu pendek');
-  return txt;
+  const hit = _jinaCache.get(url);
+  if (hit && Date.now() - hit.at < 3600000) return hit.txt;
+  try {
+    const txt = await getPage('https://r.jina.ai/' + url, timeoutMs);
+    if (txt.length < 400) throw new Error('jina: konten terlalu pendek');
+    _jinaCache.set(url, { at: Date.now(), txt });
+    try { fs.writeFileSync(_jinaFile(url), txt); } catch {}
+    return txt;
+  } catch (e) {
+    try {
+      if (fs.existsSync(_jinaFile(url))) {
+        const txt = fs.readFileSync(_jinaFile(url), 'utf8');
+        if (txt.length > 400) return txt;
+      }
+    } catch {}
+    throw e;
+  }
 }
 
 async function getPrydwenCodes(slug) {
@@ -503,6 +520,26 @@ async function getGachaPocketCodes(slug) {
       out.push({ code: cm[1].trim(), status, rewards: rew, expires: null, added });
     }
     tblIndex++;
+  }
+  return out;
+}
+
+// MLBB codes via GamingOnPhone (satu-satunya sumber yang gak blokir datacenter)
+async function getMLBBCodes() {
+  const html = await getPage('https://gamingonphone.com/guides/mobile-legends-redeem-codes/');
+  const activeIdx = html.search(/ACTIVE!/i);
+  if (activeIdx < 0) throw new Error('segmen aktif tidak ketemu');
+  let expiredIdx = html.slice(activeIdx + 10).search(/EXPIRED/i);
+  expiredIdx = expiredIdx < 0 ? html.length : activeIdx + 10 + expiredIdx;
+  const out = [];
+  for (const [seg, status] of [[html.slice(activeIdx, expiredIdx), 'active'], [html.slice(expiredIdx), 'expired']]) {
+    for (const row of [...seg.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]) {
+      const tds = [...row[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x => stripTags(x[1]));
+      if (tds.length < 2) continue;
+      const code = (tds[1] || '').trim();
+      if (!code || !/^[A-Z0-9]{5,20}$/i.test(code) || /code/i.test(tds[0]||'')) continue;
+      out.push({ code: code.toUpperCase(), status, rewards: truncate(tds[2] || '', 300), expires: tds[3] && tds[3] !== 'TBA' ? tds[3] : null, added: tds[0] || '' });
+    }
   }
   return out;
 }
@@ -621,6 +658,7 @@ export async function scrapeAll(opts = {}) {
   for (const g of ['nte','gi','hsr','zzz','wwa','endfield']) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
+  codeJobs.push({ game:'ml', id:'gamingonphone', name:'GamingOnPhone', fn: () => getMLBBCodes() });
 
   const codeResults = await Promise.allSettled(codeJobs.map(j => j.fn()));
   for (let i = 0; i < codeJobs.length; i++) {
