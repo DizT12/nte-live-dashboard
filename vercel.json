@@ -3,6 +3,9 @@
   "routes": [
     { "handle": "filesystem" },
     { "src": "/api/state", "dest": "/api/state.js" },
-    { "src": "/api/refresh", "dest": "/api/refresh.js" }
+    { "src": "/api/refresh", "dest": "/api/refresh.js" },
+    { "src": "/api/games", "dest": "/api/games.js" },
+    { "src": "/api/codes", "dest": "/api/codes.js" },
+    { "src": "/api/news", "dest": "/api/news.js" }
   ]
 }
