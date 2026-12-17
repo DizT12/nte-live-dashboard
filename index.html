@@ -263,6 +263,22 @@ input[type=search]::-webkit-search-results-decoration{-webkit-appearance:none}
 .desc{font-size:13px;color:#5d636b;line-height:1.65;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .empty{grid-column:1/-1;padding:28px 16px;border:1px dashed #d8d3c9;border-radius:12px;color:var(--muted);background:#fbfaf7;text-align:center}
 
+.nmedia{
+  position:relative;aspect-ratio:16/8;border-radius:9px;overflow:hidden;
+  background:#efece6;flex:none;
+}
+.nmedia img{width:100%;height:100%;object-fit:cover;display:block}
+.nmedia::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(0,0,0,.05);pointer-events:none}
+.nmedia.failed img{display:none}
+.nmedia.failed::before{
+  content:attr(data-fallback);position:absolute;inset:0;display:grid;place-items:center;
+  font-family:var(--serif);font-size:34px;color:var(--gm,#9aa);opacity:.5;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--gm,#8a8f96) 12%,#fff),color-mix(in srgb,var(--gm,#8a8f96) 30%,#fff));
+}
+.nmedia.ph{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:2px;padding:14px}
+.nmedia.ph .phg{font-family:var(--serif);font-size:30px;font-weight:600;letter-spacing:-.3px;line-height:1}
+.nmedia.ph .phs{font-size:11px;color:rgba(0,0,0,.45);letter-spacing:.3px}
+
 footer{border-top:1px solid var(--line);padding:20px 0 34px;color:var(--muted);font-size:12px;line-height:1.75}
 footer .wrap{max-width:1120px}
 .toast{
@@ -697,11 +713,14 @@ function renderNews(){
   if(!list.length){ grid.innerHTML = '<div class="empty"><span class="big">📰</span>Belum ada news untuk game ini.</div>'; return; }
   grid.innerHTML = list.map(n=>{
     const fresh = isNewItem(n);
+    const Gc = G.dot;
     const media = n.image
-      ? `<div class="nmedia" data-fallback="${esc((n.sourceName||'News')[0])}">
+      ? `<div class="nmedia" data-fallback="${esc((n.sourceName||'News')[0])}" style="--gm:${Gc}">
            <img src="${esc(n.image)}" alt="" loading="lazy" decoding="async"
              onerror="this.closest('.nmedia').classList.add('failed')"></div>`
-      : `<div class="nmedia ph" data-src="${esc((n.sourceName||'?')[0])}"></div>`;
+      : `<div class="nmedia ph" style="background:linear-gradient(120deg,${Gc}1e,${Gc}3a)">
+           <span class="phg" style="color:${Gc}">${esc(G.short)}</span>
+           <span class="phs">${esc(n.sourceName||'News')}</span></div>`;
     return `<div class="card ncard ${fresh?'fresh':''}">
       ${media}
       <div class="body">

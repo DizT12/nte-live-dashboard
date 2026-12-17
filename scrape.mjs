@@ -212,7 +212,7 @@ async function getHoYoLabNews(gids) {
       date: dt,
       category: 'Pengumuman Resmi',
       summary: truncate(stripTags(String(p.content || ''))),
-      image: '',
+      image: String(p.cover || '').startsWith('http') ? String(p.cover) : '',
       source: 'hoyolab',
       sourceName: 'HoYoLAB (resmi)',
       official: true,
@@ -232,6 +232,7 @@ async function getWuWaNews() {
     let dt = null;
     try { dt = new Date(a.createTime).toISOString().replace(/\.\d{3}Z$/, 'Z'); } catch {}
     const im = String(a.articleContent||'').match(/<img[^>]+src="([^"]+)"/i);
+    const cover = String(a.suggestCover||'');
     out.push({
       id: 'kuro:' + a.articleId,
       title: String(a.articleTitle),
@@ -239,7 +240,7 @@ async function getWuWaNews() {
       date: dt,
       category: 'Situs Resmi',
       summary: truncate(stripTags(String(a.articleDesc||''))),
-      image: im ? im[1] : '',
+      image: (cover.startsWith('http') ? cover : '') || (im ? im[1] : ''),
       source: 'kuro',
       sourceName: 'Situs Resmi WuWa',
       official: true,
@@ -291,9 +292,39 @@ async function getHoKNews() {
         if (seen.has(href)) continue;
         seen.add(href);
         out.push({ id:'hok:' + contentId, title:'', url:href, date:null, category:'Situs Resmi', summary:'', image:'', source:'official', sourceName:'Situs Resmi HOK', official:true, _needTitle:true });
-      }
-    }
-  }
+        }
+        }
+        }
+        // Situs HOK full-JS (0 hasil dari HTML mentah) -> render via reader proxy
+        if (out.length < 3) {
+        try {
+        const md = await jinaGet('https://www.honorofkings.com/global-en/news-list.html', 25000);
+        const rj = /\*\s+\[!\[[^\]]*\]\((?<img>[^)]+)\)\s+_(?<date>\d{4}\/\d{2}\/\d{2})_\s+(?<body>[\s\S]*?)\]\((?<url>[^)]+news-detail[^)]+)\)/g;
+        let m2;
+        while ((m2 = rj.exec(md))) {
+          const cm = m2.groups.url.match(/content_id=([a-f0-9]+)/);
+          if (!cm || ids.has(cm[1])) continue;
+          ids.add(cm[1]);
+          const seenUrl = m2.groups.url.replace(/&amp;/g, '&');
+          if (seen.has(seenUrl)) continue;
+          seen.add(seenUrl);
+          let text = m2.groups.body.replace(/^(ALL NEWS|NOTICE|PRESS|EVENTS|PATCH NOTES)\s*/i, '').trim();
+          // judul = teks sebelum kalimat pembuka umum pengumuman
+          const cut = text.search(/\s(Hi there|Dear players|Dear Summoners|Dear guys|Hey everyone|We plan|A non-disruptive)\b/);
+          let title = cut > 0 ? text.slice(0, cut) : text.split(/\.\s|\.\n/)[0];
+          if (title.length > 70) {
+            const comma = text.indexOf(', ');
+            title = (comma > 0 && comma <= 70) ? text.slice(0, comma) : title.slice(0, 70).replace(/\s+\S*$/, '');
+          }
+          out.push({
+            id: 'hok:' + cm[1], title: title.trim(), url: seenUrl,
+            date: m2.groups.date.replace(/\//g, '-') + 'T00:00:00Z',
+            category: 'Situs Resmi', summary: truncate(text, 220), image: m2.groups.img,
+            source: 'official', sourceName: 'Situs Resmi HOK', official: true,
+          });
+        }
+        } catch {}
+        }
   // Resolve missing titles from detail pages (limited)
   const need = out.filter(x => x._needTitle).slice(0, 12);
   await Promise.allSettled(need.map(async (it) => {
