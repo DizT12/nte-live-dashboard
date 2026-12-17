@@ -46,3 +46,14 @@ powershell -ExecutionPolicy Bypass -File .\NteLive.ps1
 ## Catatan
 - Tombol refresh di hosting statis hanya memuat ulang snapshot (bukan memicu scrape server).
 - Data redeem code dikumpulkan dari sumber publik; status bisa berubah/expired.
+
+## REST API (publik, gratis, tanpa API key)
+
+Base: `https://infogamesnte.vercel.app` — docs lengkap: [/docs](https://infogamesnte.vercel.app/docs)
+
+- `GET /api/games` — daftar game + jumlah code aktif/news
+- `GET /api/codes?game=ml&status=active` — kode redeem per game
+- `GET /api/news?game=nte&limit=10` — berita per game
+- `GET /api/state` — raw semua data
+
+CORS terbuka (`*`), cocok untuk bot Telegram/WhatsApp/Discord.
