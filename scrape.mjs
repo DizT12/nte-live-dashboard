@@ -631,9 +631,9 @@ async function getDexertoMLBBCodes() {
   return out;
 }
 
-// MLBB codes via GamingOnPhone (cadangan; baris >45 hari otomatis expired)
-async function getMLBBCodes() {
-  const html = await getPage('https://gamingonphone.com/guides/mobile-legends-redeem-codes/');
+// Codes via GamingOnPhone — dipakai MLBB & PGR (baris >45 hari otomatis expired)
+async function getGamingOnPhoneCodes(url) {
+  const html = await getPage(url);
   const activeIdx = html.search(/ACTIVE!/i);
   if (activeIdx < 0) throw new Error('segmen aktif tidak ketemu');
   let expiredIdx = html.slice(activeIdx + 10).search(/EXPIRED/i);
@@ -644,17 +644,18 @@ async function getMLBBCodes() {
     for (const row of [...seg.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]) {
       const tds = [...row[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(x => stripTags(x[1]));
       if (tds.length < 2) continue;
-      const code = (tds[1] || '').trim();
-      if (!code || !/^[A-Z0-9]{5,20}$/i.test(code) || /code/i.test(tds[0]||'')) continue;
+      let code = (tds[1] || '').trim();
+      code = code.replace(/\s*\([^)]*\)\s*$/, '').trim(); // buang catatan server, mis. "(Taiwan server)"
+      if (!code || !/^[A-Z0-9]{4,20}$/i.test(code) || /code/i.test(tds[0]||'')) continue;
       let st = status;
-      // tanggal rilis di kolom pertama — kalau terlalu lama, tandai expired
       const d = new Date(tds[0]);
       if (status === 'active' && !isNaN(d) && (now - d.getTime()) > 45*86400*1000) st = 'expired';
-      out.push({ code: code.toUpperCase(), status: st, rewards: truncate(tds[2] || '', 300), expires: tds[3] && tds[3] !== 'TBA' ? tds[3] : null, added: tds[0] || '' });
+      out.push({ code, status: st, rewards: truncate(tds[2] || '', 300), expires: tds[3] && tds[3] !== 'TBA' ? tds[3] : null, added: tds[0] || '' });
     }
   }
   return out;
 }
+const getMLBBCodes = () => getGamingOnPhoneCodes('https://gamingonphone.com/guides/mobile-legends-redeem-codes/');
 
 async function getGachaFansCodes(section) {
   const html = await getPage(`https://gachafans.com/${section}/codes`);
@@ -788,6 +789,7 @@ export async function scrapeAll(opts = {}) {
     { game:'hok',      pattern:'Honor of Kings' },
     { game:'df',       pattern:'Delta Force' },
     { game:'ml',       pattern:'Mobile Legends' },
+    { game:'pgr',      pattern:'Punishing:? Gray Raven' },
   ]) newsJobs.push({ game:g.game, id:'gematsu', name:'Gematsu', fn: () => getGematsuNews(g.pattern) });
 
   // Semua job dijalankan PARALEL — penting untuk serverless (deadline ketat)
@@ -834,6 +836,8 @@ export async function scrapeAll(opts = {}) {
   }
   codeJobs.push({ game:'ml', id:'gamingonphone', name:'GamingOnPhone', fn: () => getMLBBCodes() });
   codeJobs.push({ game:'ml', id:'dexerto', name:'Dexerto', fn: () => getDexertoMLBBCodes() });
+  codeJobs.push({ game:'pgr', id:'gamingonphone', name:'GamingOnPhone', fn: () => getGamingOnPhoneCodes('https://gamingonphone.com/guides/punishing-gray-raven-redeem-codes-and-how-to-use-them/') });
+  codeJobs.push({ game:'pgr', id:'youtube', name:'YouTube', fn: () => getYouTubeCodesFor('pgr', 'punishing gray raven redeem codes') });
   // sumber sosial (best-effort — status 'unknown' sampai dikonfirmasi sumber lain)
   codeJobs.push({ game:'ml', id:'youtube', name:'YouTube', fn: () => getYouTubeCodesFor('ml', 'mobile legends redeem code') });
   codeJobs.push({ game:'ml', id:'tiktok', name:'TikTok', fn: () => getTikTokCodesFor('ml', 'mlbb redeem code') });

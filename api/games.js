@@ -13,6 +13,7 @@ const GAMES = [
   { id: 'hok', name: 'Honor of Kings', short: 'HOK' },
   { id: 'df', name: 'Delta Force', short: 'Delta' },
   { id: 'ml', name: 'Mobile Legends: Bang Bang', short: 'MLBB' },
+  { id: 'pgr', name: 'Punishing: Gray Raven', short: 'PGR' },
 ];
 
 function readState() {
