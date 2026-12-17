@@ -700,6 +700,7 @@ function renderCodes(){
 }
 
 function renderNews(){
+  const G = gameById(game);
   const q = $('#newsSearch').value.toLowerCase();
   const list = (state?.news||[]).filter(n=>{
     if(n.game !== game) return false;
