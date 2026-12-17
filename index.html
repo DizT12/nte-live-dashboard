@@ -280,6 +280,8 @@ input[type=search]::-webkit-search-results-decoration{-webkit-appearance:none}
 .nmedia.ph .phs{font-size:11px;color:rgba(0,0,0,.45);letter-spacing:.3px}
 
 footer{border-top:1px solid var(--line);padding:20px 0 34px;color:var(--muted);font-size:12px;line-height:1.75}
+.apilink a{color:var(--accent);font-weight:600;text-decoration:none}
+.apilink a:hover{text-decoration:underline}
 footer .wrap{max-width:1120px}
 .toast{
   position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(8px);
@@ -412,6 +414,7 @@ footer .wrap{max-width:1120px}
   <div class="wrap" id="foot">
     Data dikumpulkan otomatis & real-time dari sumber publik (scrape live di server).
     Sumber: situs resmi game, HoYoLAB, Steam News, GachaFans, Gematsu, Prydwen, GachaPocket. Status kode dikonfirmasi silang dari beberapa sumber bila tersedia.
+    <span class="apilink">Butuh data untuk bot? <a href="/docs">Dokumentasi REST API →</a></span>
   </div>
 </footer>
 <div class="toast" id="toast">Tersalin!</div>

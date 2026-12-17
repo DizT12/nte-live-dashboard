@@ -6,6 +6,7 @@
     { "src": "/api/refresh", "dest": "/api/refresh.js" },
     { "src": "/api/games", "dest": "/api/games.js" },
     { "src": "/api/codes", "dest": "/api/codes.js" },
-    { "src": "/api/news", "dest": "/api/news.js" }
+    { "src": "/api/news", "dest": "/api/news.js" },
+    { "src": "/docs", "dest": "/docs.html" }
   ]
 }
