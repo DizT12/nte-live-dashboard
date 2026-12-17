@@ -646,6 +646,68 @@ async function getGachaFansCodes(section) {
   }
   return out;
 }
+// ===================== SOCIAL SOURCES (YouTube / TikTok) =====================
+// Kode sering bocor duluan di video sosial — dicross-check dengan sumber lain.
+// Status selalu 'unknown' sampai terkonfirmasi sumber lain (biar gak ada code palsu tampil sebagai aktif).
+function extractCodesFromText(text) {
+  const out = new Set();
+  for (const line of String(text).split(/\n|•|;|,|\.(?=\s)/)) {
+    if (!/redeem|code|kod|gift|claim|free/i.test(line)) continue;
+    const words = line.match(/\b[A-Z][A-Z0-9]{4,17}\b/g);
+    if (!words) continue;
+    for (const w of words) {
+      // buang kata umum tanpa angka (REDEEM, CODE, nama bulan, dll)
+      if (!/\d/.test(w) && /^(REDEEM|CODE|KODE|GIFT|CLAIM|MLBB|FREE|NEW|LIVE|UPDATE|VERSION|PATCH|EVENT|STREAM|HOYOVERSE|MOONTON|DIAMOND|DIAMONDS|TOKTOK|OFFICIAL|PRIMOGEMS|SURPRISE|JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|OCTOBER|NOVEMBER|DECEMBER|SUBSCRIBE|CHANNEL|GUIDE|GAMEPLAY|ANNIVERSARY|BANNER|VERSION|GACHA|WISHES|PRIMOGEM|SKIN|EPIC|LEGENDARY|SKINS|ITEMS|REWARDS|DAILY|WEEKLY|GIVEAWAY)/.test(w)) continue;
+      // butuh kredibilitas: angka+2 huruf, ATAU huruf panjang >=9 dgn pola bukan kata Inggris biasa
+      if ((/\d/.test(w) && /[A-Z]{2}/.test(w)) || /^[A-Z]{9,17}$/.test(w)) out.add(w);
+    }
+  }
+  return [...out].slice(0, 10);
+}
+
+async function getYouTubeCodesFor(game, query) {
+  const html = await chromiumGet('https://www.youtube.com/results?search_query=' + encodeURIComponent(query), { waitMs: 5000, scrolls: 1 });
+  const vids = [];
+  const rx = /"videoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,700}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"[\s\S]{0,1200}?"publishedTimeText":\{"simpleText":"([^"]+)"/g;
+  let m;
+  while ((m = rx.exec(html)) && vids.length < 6) {
+    try { vids.push({ id: m[1], title: JSON.parse('"' + m[2] + '"') }); } catch {}
+  }
+  if (!vids.length) throw new Error('youtube: tidak ada video terdeteksi');
+  const out = [];
+  for (const v of vids.slice(0, 4)) {
+    let desc = v.title;
+    try {
+      const watch = await getPage('https://www.youtube.com/watch?v=' + v.id, 15000);
+      const dm = watch.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/);
+      if (dm) desc += '\n' + JSON.parse('"' + dm[1] + '"');
+    } catch {
+      try {
+        const watch = await chromiumGet('https://www.youtube.com/watch?v=' + v.id, { waitMs: 3000 });
+        const dm = watch.match(/"shortDescription":"((?:[^"\\]|\\.)*)"/);
+        if (dm) desc += '\n' + JSON.parse('"' + dm[1] + '"');
+      } catch {}
+    }
+    for (const code of extractCodesFromText(desc)) {
+      out.push({ code, status: 'unknown', rewards: 'Disebut di YouTube: ' + truncate(v.title, 90), expires: null });
+    }
+  }
+  return out;
+}
+
+async function getTikTokCodesFor(game, query) {
+  const html = await chromiumGet('https://www.tiktok.com/search?q=' + encodeURIComponent(query), { waitMs: 6000, scrolls: 2, timeoutMs: 35000 });
+  const descs = [...html.matchAll(/"desc":"((?:[^"\\]|\\.)*)"/g)].map(x => { try { return JSON.parse('"' + x[1] + '"'); } catch { return ''; } });
+  const out = new Set();
+  for (const d of descs) {
+    if (!/redeem|code|kod/i.test(d)) continue;
+    for (const c of extractCodesFromText(d)) out.add(c);
+  }
+  return [...out].slice(0, 12).map(code => ({
+    code, status: 'unknown', rewards: 'Disebut di TikTok (perlu verifikasi)', expires: null,
+  }));
+}
+
 // ===================== ORCHESTRATION / MERGE =====================
 function loadState(file = STATE_FILE) {
   try {
@@ -747,6 +809,10 @@ export async function scrapeAll(opts = {}) {
     codeJobs.push({ game:g, id:'gachafans', name:'GachaFans', fn: () => getGachaFansCodes(gfSlug[g]) });
   }
   codeJobs.push({ game:'ml', id:'gamingonphone', name:'GamingOnPhone', fn: () => getMLBBCodes() });
+  // sumber sosial (best-effort — status 'unknown' sampai dikonfirmasi sumber lain)
+  codeJobs.push({ game:'ml', id:'youtube', name:'YouTube', fn: () => getYouTubeCodesFor('ml', 'mobile legends redeem code') });
+  codeJobs.push({ game:'ml', id:'tiktok', name:'TikTok', fn: () => getTikTokCodesFor('ml', 'mlbb redeem code') });
+  codeJobs.push({ game:'gi', id:'youtube', name:'YouTube', fn: () => getYouTubeCodesFor('gi', 'genshin impact redeem codes today') });
 
   const codeResults = await Promise.allSettled(codeJobs.map(j => j.fn()));
   for (let i = 0; i < codeJobs.length; i++) {
